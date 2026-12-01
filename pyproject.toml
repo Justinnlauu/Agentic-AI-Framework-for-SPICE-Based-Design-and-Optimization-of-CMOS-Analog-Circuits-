@@ -33,9 +33,12 @@ dev = [
 
 [project.scripts]
 virtuoso-bridge = "virtuoso_bridge.cli:main"
+analog-agent = "analog_agent.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "."]
+include = ["virtuoso_bridge*", "analog_agent*"]
+exclude = ["analog_agent.tests*"]
 
 [tool.setuptools.package-data]
 "virtuoso_bridge.resources" = [".env_template"]
