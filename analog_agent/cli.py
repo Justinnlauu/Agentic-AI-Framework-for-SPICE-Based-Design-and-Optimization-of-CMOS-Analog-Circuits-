@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-from analog_agent.backannotate import sync_params_to_schematic
+from analog_agent.bridge.backannotate import sync_params_to_schematic
 from analog_agent.circuits.current_mirror import (
     build_current_mirror_schematic,
     default_current_mirror_spec,
+    extract_model_includes_from_raw_netlist,
     generate_current_mirror_decks,
 )
-from analog_agent.ledger import ProjectLedger
-from analog_agent.pdk import (
+from analog_agent.optimizer.ledger import ProjectLedger
+from analog_agent.bridge.pdk import (
     discover_pdk_device,
     format_eng,
     load_pdk_profile,
@@ -24,15 +26,19 @@ from analog_agent.pdk import (
     save_pdk_profile,
     snap_params,
 )
-from analog_agent.runner import (
+from analog_agent.bridge.runner import (
     evaluate_point,
     run_numerical_refine,
     run_sensitivity_probe,
 )
 from analog_agent.schemas import (
+    DesignSpec,
     IterationRecord,
+    MetricExtractorSpec,
+    ParameterSpec,
     PDKDeviceProfile,
     PDKProfile,
+    SpecConstraint,
 )
 
 
@@ -68,47 +74,188 @@ def _parse_params_arg(raw: str | None) -> dict[str, Any]:
 def _load_or_placeholder_pdk(ledger: ProjectLedger, pdk_name: str = "tsmc65") -> PDKProfile:
     if ledger.pdk_path.is_file():
         return load_pdk_profile(ledger.pdk_path)
+    nmos = PDKDeviceProfile(
+        lib=pdk_name,
+        cell="nch",
+        shorthand_map={"w": "w", "l": "l", "nf": "fingers", "m": "m"},
+        model_name="nch",
+    )
+    pmos = PDKDeviceProfile(
+        lib=pdk_name,
+        cell="pch",
+        shorthand_map={"w": "w", "l": "l", "nf": "fingers", "m": "m"},
+        model_name="pch",
+    )
     return PDKProfile(
         pdk_name=pdk_name,
         lib=pdk_name,
-        nmos=PDKDeviceProfile(
-            lib=pdk_name,
-            cell="nch",
-            shorthand_map={"w": "w", "l": "l", "nf": "fingers", "m": "m"},
-            model_name="nch",
-        ),
-        pmos=PDKDeviceProfile(
-            lib=pdk_name,
-            cell="pch",
-            shorthand_map={"w": "w", "l": "l", "nf": "fingers", "m": "m"},
-            model_name="pch",
-        ),
+        nmos=nmos,
+        pmos=pmos,
+        devices={"nch": nmos, "pch": pmos},
         source="manual",
         notes=["Placeholder profile created prior to `analog-agent discover-pdk`."],
     )
 
 
+def _generate_custom_starter_project(
+    project_dir: Path,
+    circuit_type: str,
+    vdd_v: float,
+    pdk: PDKProfile,
+) -> tuple[DesignSpec, dict[str, Path]]:
+    """Scaffold a generic starter spec and lint-clean DUT/TB/run decks for arbitrary circuits."""
+    slug = re.sub(r"[^A-Za-z0-9_]+", "_", circuit_type).strip("_") or "custom_block"
+    dut_rel = f"netlist/dut/{slug}.scs"
+    tb_rel = f"netlist/tb/tb_{slug}.scs"
+    run_rel = "netlist/runs/run_base.scs"
+
+    spec = DesignSpec(
+        project_name=project_dir.name,
+        circuit_type=circuit_type,
+        vdd_v=vdd_v,
+        dut_netlist=dut_rel,
+        tb_netlists=[tb_rel],
+        run_netlist=run_rel,
+        testbench_vars={"vdd_val": vdd_v, "c_load": 100e-15},
+        parameters=[
+            ParameterSpec(
+                name="w_in",
+                min_val=200e-9,
+                max_val=80e-6,
+                grid=5e-9,
+                kind="float",
+                unit="m",
+                cdf_targets=["MN_IN:w"],
+            ),
+            ParameterSpec(
+                name="l_in",
+                min_val=60e-9,
+                max_val=2e-6,
+                grid=5e-9,
+                kind="float",
+                unit="m",
+                cdf_targets=["MN_IN:l"],
+            ),
+            ParameterSpec(
+                name="r_load",
+                min_val=200.0,
+                max_val=50e3,
+                grid=10.0,
+                kind="float",
+                unit="Ohm",
+                cdf_targets=["R_LOAD:r"],
+            ),
+        ],
+        metric_extractors=[
+            MetricExtractorSpec(name="gain_db", kind="ac_gain_db", signal="vout"),
+            MetricExtractorSpec(name="bw_3db_hz", kind="ac_bw_3db_hz", signal="vout"),
+            MetricExtractorSpec(name="ugbw_hz", kind="ac_ugbw_hz", signal="vout"),
+            MetricExtractorSpec(name="phase_margin_deg", kind="ac_phase_margin_deg", signal="vout"),
+            MetricExtractorSpec(name="p_dc_w", kind="dc_power_w", signal="V_VDD:p"),
+        ],
+        constraints=[
+            SpecConstraint(metric="gain_db", op=">=", target=15.0, weight=2.0, hard=True, unit="dB"),
+            SpecConstraint(metric="bw_3db_hz", op=">=", target=100e6, weight=1.5, hard=True, unit="Hz"),
+            SpecConstraint(metric="min_sat_margin_v", op=">=", target=0.05, weight=3.0, hard=True, unit="V"),
+        ],
+        objective_metric="p_dc_w",
+        objective_sense="min",
+        initial_params={"w_in": 4e-6, "l_in": 180e-9, "r_load": 2e3},
+    )
+
+    dut_path = project_dir / dut_rel
+    tb_path = project_dir / tb_rel
+    run_path = project_dir / run_rel
+    dut_path.parent.mkdir(parents=True, exist_ok=True)
+    tb_path.parent.mkdir(parents=True, exist_ok=True)
+    run_path.parent.mkdir(parents=True, exist_ok=True)
+
+    n_model = (pdk.nmos.model_name if pdk.nmos and pdk.nmos.model_name else "nch")
+    dut_path.write_text(
+        "\n".join([
+            f"// Curated DUT subcircuit: {slug} (customize topology in place)",
+            "// MOS terminal order: D G S B (drain gate source bulk/body)",
+            f"subckt {slug} (vin vout vdd vss)",
+            "parameters w_in=4u l_in=180n r_load=2k",
+            f"    MN_IN (vout vin vss vss) {n_model} w=w_in l=l_in nf=1 m=1",
+            "    R_LOAD (vdd vout) resistor r=r_load",
+            f"ends {slug}",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    tb_path.write_text(
+        "\n".join([
+            f"// Testbench for {slug} (DC OP + AC Bode)",
+            "V_VDD (vdd 0) vsource dc=vdd_val type=dc",
+            "V_VSS (vss 0) vsource dc=0 type=dc",
+            "V_IN (vin 0) vsource dc=0.6 mag=1 type=dc",
+            "C_LOAD (vout 0) capacitor c=c_load",
+            f"I_DUT (vin vout vdd vss) {slug} w_in=w_in l_in=l_in r_load=r_load",
+            "",
+            'dcOp dc write="spectre.dc" maxiters=150 maxsteps=10000 annotate=status',
+            "dcOpInfo info what=oppoint where=rawfile",
+            "ac ac start=1k stop=100G dec=20 annotate=status",
+            "save vin vout V_VDD:p I_DUT.MN_IN:oppoint",
+            "saveOptions options save=selected",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+
+    includes = (
+        "\n".join(pdk.model_includes)
+        if pdk.model_includes
+        else f"model {n_model} bsim4 type=n"
+    )
+    run_path.write_text(
+        "\n".join([
+            "simulator lang=spectre",
+            "global 0",
+            "",
+            f"parameters vdd_val={vdd_v:g} c_load=100f w_in=4u l_in=180n r_load=2k",
+            "",
+            includes,
+            "",
+            f'include "../dut/{slug}.scs"',
+            f'include "../tb/tb_{slug}.scs"',
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    return spec, {"dut": dut_path, "tb": tb_path, "run": run_path}
+
+
 def _cmd_init_project(args: argparse.Namespace) -> int:
     ledger = ProjectLedger(args.project_dir)
     ledger.ensure_dirs()
-    spec = default_current_mirror_spec(
-        project_name=Path(args.project_dir).name,
-        circuit_type=args.circuit,
-        polarity=args.polarity,
-        vdd_v=parse_eng(args.vdd),
-        i_ref_a=parse_eng(args.i_ref),
-        target_ratio=float(args.ratio),
-        v_out_nom_v=parse_eng(args.v_out) if args.v_out else None,
-    )
-    ledger.save_spec(spec)
     pdk = _load_or_placeholder_pdk(ledger, pdk_name=args.pdk)
     if not ledger.pdk_path.is_file():
         save_pdk_profile(pdk, ledger.pdk_path)
-    decks = generate_current_mirror_decks(ledger.root, spec, pdk)
+
+    if args.circuit in ("current_mirror_2t", "current_mirror_cascode"):
+        spec = default_current_mirror_spec(
+            project_name=Path(args.project_dir).name,
+            circuit_type=args.circuit,
+            polarity=args.polarity,
+            vdd_v=parse_eng(args.vdd),
+            i_ref_a=parse_eng(args.i_ref),
+            target_ratio=float(args.ratio),
+            v_out_nom_v=parse_eng(args.v_out) if args.v_out else None,
+        )
+        ledger.save_spec(spec)
+        decks = generate_current_mirror_decks(ledger.root, spec, pdk)
+    else:
+        spec, decks = _generate_custom_starter_project(
+            ledger.root, args.circuit, parse_eng(args.vdd), pdk
+        )
+        ledger.save_spec(spec)
+
     _print_json(
         {
             "ok": True,
             "project_dir": str(ledger.root),
+            "circuit_type": spec.circuit_type,
             "spec_path": str(ledger.spec_path),
             "pdk_path": str(ledger.pdk_path),
             "decks": {k: str(v) for k, v in decks.items()},
@@ -123,23 +270,44 @@ def _cmd_discover_pdk(args: argparse.Namespace) -> int:
     ledger = ProjectLedger(args.project_dir)
     ledger.ensure_dirs()
     client = VirtuosoClient.from_env(profile=args.profile)
+
+    devices: dict[str, PDKDeviceProfile] = {}
     nmos = discover_pdk_device(client, args.lib, args.nmos) if args.nmos else None
     pmos = discover_pdk_device(client, args.lib, args.pmos) if args.pmos else None
+    if nmos is not None:
+        devices[args.nmos] = nmos
+    if pmos is not None:
+        devices[args.pmos] = pmos
+
+    for item in args.device or []:
+        if "=" in item:
+            alias, cell_name = item.split("=", 1)
+        else:
+            alias, cell_name = item, item
+        alias, cell_name = alias.strip(), cell_name.strip()
+        dev = discover_pdk_device(client, args.lib, cell_name)
+        devices[alias] = dev
+        if nmos is None and cell_name.lower().startswith(("n", "mn")):
+            nmos = dev
+        elif pmos is None and cell_name.lower().startswith(("p", "mp")):
+            pmos = dev
+
     includes = list(args.model_include or [])
     profile = PDKProfile(
         pdk_name=args.pdk_name or args.lib,
         lib=args.lib,
         nmos=nmos,
         pmos=pmos,
+        devices=devices,
         model_includes=includes,
         default_corner=args.corner,
         source="live_virtuoso",
     )
     out = save_pdk_profile(profile, ledger.pdk_path)
-    # Regenerate decks if spec already exists
     if ledger.spec_path.is_file():
         spec = ledger.load_spec()
-        generate_current_mirror_decks(ledger.root, spec, profile)
+        if spec.circuit_type in ("current_mirror_2t", "current_mirror_cascode"):
+            generate_current_mirror_decks(ledger.root, spec, profile)
     _print_json({"ok": True, "pdk_path": str(out), "profile": profile.model_dump(mode="json")})
     return 0
 
@@ -149,6 +317,11 @@ def _cmd_build_schematic(args: argparse.Namespace) -> int:
 
     ledger = ProjectLedger(args.project_dir)
     spec = ledger.load_spec()
+    if spec.circuit_type not in ("current_mirror_2t", "current_mirror_cascode"):
+        raise RuntimeError(
+            f"Built-in `build-schematic` supports current_mirror_*; for {spec.circuit_type!r}, "
+            "use `TopologySchematicBuilder` (`skills/analog-schematic-topology/SKILL.md`)."
+        )
     pdk = load_pdk_profile(ledger.pdk_path)
     params = _parse_params_arg(args.params) if args.params else spec.initial_params
     client = VirtuosoClient.from_env(profile=args.profile)
@@ -172,17 +345,55 @@ def _cmd_export_and_split(args: argparse.Namespace) -> int:
     raw_input = Path(exported.output) if getattr(exported, "output", None) else (ledger.raw_dir / "input.scs")
     if raw_input.is_dir():
         raw_input = raw_input / "input.scs"
-    decks = generate_current_mirror_decks(
-        ledger.root, spec, pdk, raw_netlist_path=raw_input if raw_input.is_file() else None
-    )
+
+    if spec.circuit_type in ("current_mirror_2t", "current_mirror_cascode"):
+        decks = generate_current_mirror_decks(
+            ledger.root, spec, pdk, raw_netlist_path=raw_input if raw_input.is_file() else None
+        )
+        _print_json(
+            {
+                "ok": True,
+                "raw_input": str(raw_input),
+                "decks": {k: str(v) for k, v in decks.items()},
+            }
+        )
+        return 0
+
+    # Generic export: harvest model includes into pdk_profile.json and report raw path for semantic split
+    includes: list[str] = []
+    if raw_input.is_file():
+        includes, _ = extract_model_includes_from_raw_netlist(raw_input)
+        if includes:
+            pdk.model_includes = includes
+            save_pdk_profile(pdk, ledger.pdk_path)
     _print_json(
         {
-            "ok": True,
+            "ok": raw_input.is_file(),
             "raw_input": str(raw_input),
-            "decks": {k: str(v) for k, v in decks.items()},
+            "extracted_model_includes": includes,
+            "note": "Split raw_input into netlist/dut/, netlist/tb/, and netlist/runs/ per skills/netlist/SKILL.md.",
         }
     )
-    return 0
+    return 0 if raw_input.is_file() else 1
+
+
+def _resolve_verify_decks(ledger: ProjectLedger, spec: DesignSpec) -> tuple[list[Path], list[Path], Path]:
+    if spec.circuit_type in ("current_mirror_2t", "current_mirror_cascode") and not spec.dut_netlist:
+        duts = [ledger.root / "netlist" / "dut" / "current_mirror.scs"]
+        tbs = [ledger.root / "netlist" / "tb" / "tb_current_mirror.scs"]
+    else:
+        duts = (
+            [ledger.root / spec.dut_netlist]
+            if spec.dut_netlist
+            else sorted((ledger.root / "netlist" / "dut").glob("*.scs"))
+        )
+        tbs = (
+            [ledger.root / t for t in spec.tb_netlists]
+            if spec.tb_netlists
+            else sorted((ledger.root / "netlist" / "tb").glob("*.scs"))
+        )
+    run_path = ledger.root / spec.run_netlist
+    return duts, tbs, run_path
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
@@ -191,13 +402,20 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     repo_root = Path(__file__).resolve().parents[1]
     checker = repo_root / "skills" / "netlist" / "scripts" / "check_spectre_netlist.py"
 
-    dut_path = ledger.root / "netlist" / "dut" / "current_mirror.scs"
-    tb_path = ledger.root / "netlist" / "tb" / "tb_current_mirror.scs"
-    run_path = ledger.root / "netlist" / "runs" / "run_base.scs"
+    duts, tbs, run_path = _resolve_verify_decks(ledger, spec)
 
     report: dict[str, Any] = {"gate_2a_netlist_lint": {}, "gate_2b_dcop_smoke": None}
-    lint_ok = True
-    for label, path, mode in (("dut", dut_path, "dut"), ("tb", tb_path, "tb")):
+    lint_ok = bool(duts and tbs)
+
+    lint_targets: list[tuple[str, Path, str]] = []
+    for idx, p in enumerate(duts):
+        label = "dut" if len(duts) == 1 else f"dut_{idx + 1}_{p.stem}"
+        lint_targets.append((label, p, "dut"))
+    for idx, p in enumerate(tbs):
+        label = "tb" if len(tbs) == 1 else f"tb_{idx + 1}_{p.stem}"
+        lint_targets.append((label, p, "tb"))
+
+    for label, path, mode in lint_targets:
         proc = subprocess.run(
             [sys.executable, str(checker), str(path), "--mode", mode, "--format", "json"],
             capture_output=True,
@@ -227,7 +445,13 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             profile=args.profile,
         )
         sim_res, digest, sha, deck = evaluate_point(
-            sim, run_path, spec, spec.initial_params, ledger.root / "runs" / "smoke", sim_mode=args.mode
+            sim,
+            run_path,
+            spec,
+            spec.initial_params,
+            ledger.root / "runs" / "smoke",
+            sim_mode=args.mode,
+            project_dir=ledger.root,
         )
         smoke_ok = bool(sim_res.ok)
         report["gate_2b_dcop_smoke"] = {
@@ -248,7 +472,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
     ledger = ProjectLedger(args.project_dir)
     spec = ledger.load_spec()
-    run_template = ledger.root / "netlist" / "runs" / "run_base.scs"
+    run_template = ledger.root / spec.run_netlist
 
     prior_records = ledger.load_records()
     parent = prior_records[-1] if prior_records else None
@@ -264,7 +488,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     sim = SpectreSimulator.from_env(work_dir=iter_dir / "raw", timeout=args.timeout, profile=args.profile)
 
     sim_res, digest, sha, deck_path = evaluate_point(
-        sim, run_template, spec, snapped, iter_dir, sim_mode=args.mode
+        sim, run_template, spec, snapped, iter_dir, sim_mode=args.mode, project_dir=ledger.root
     )
 
     rec = IterationRecord(
@@ -295,7 +519,7 @@ def _cmd_sensitivity(args: argparse.Namespace) -> int:
 
     ledger = ProjectLedger(args.project_dir)
     spec = ledger.load_spec()
-    run_template = ledger.root / "netlist" / "runs" / "run_base.scs"
+    run_template = ledger.root / spec.run_netlist
     best = ledger.get_best_record()
     base_params = dict(best.params) if best else dict(spec.initial_params)
 
@@ -310,6 +534,7 @@ def _cmd_sensitivity(args: argparse.Namespace) -> int:
         delta_frac=args.delta,
         max_workers=args.max_workers,
         sim_mode=args.mode,
+        project_dir=ledger.root,
     )
     _print_json(out)
     return 0
@@ -320,7 +545,7 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
 
     ledger = ProjectLedger(args.project_dir)
     spec = ledger.load_spec()
-    run_template = ledger.root / "netlist" / "runs" / "run_base.scs"
+    run_template = ledger.root / spec.run_netlist
     best = ledger.get_best_record()
     start_params = dict(best.params) if best else dict(spec.initial_params)
 
@@ -334,7 +559,7 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
         iter_id = ledger.next_iter_id()
         iter_dir = ledger.iter_dir(iter_id)
         sim_res, digest, sha, deck_path = evaluate_point(
-            sim, run_template, spec, params, iter_dir, sim_mode=args.mode
+            sim, run_template, spec, params, iter_dir, sim_mode=args.mode, project_dir=ledger.root
         )
         rec = IterationRecord(
             iter_id=iter_id,
@@ -423,14 +648,19 @@ def _cmd_backannotate(args: argparse.Namespace) -> int:
         raw_input = Path(exported.output) if getattr(exported, "output", None) else (ledger.root / "raw_post_cdf" / "input.scs")
         if raw_input.is_dir():
             raw_input = raw_input / "input.scs"
-        decks = generate_current_mirror_decks(
-            ledger.root, spec, pdk, params=params, raw_netlist_path=raw_input if raw_input.is_file() else None
-        )
+        if spec.circuit_type in ("current_mirror_2t", "current_mirror_cascode"):
+            decks = generate_current_mirror_decks(
+                ledger.root, spec, pdk, params=params, raw_netlist_path=raw_input if raw_input.is_file() else None
+            )
+            run_deck = decks["run"]
+        else:
+            run_deck = ledger.root / spec.run_netlist
+
         iter_id = ledger.next_iter_id()
         iter_dir = ledger.iter_dir(iter_id)
         sim = SpectreSimulator.from_env(work_dir=iter_dir / "raw", timeout=args.timeout, profile=args.profile)
         sim_res, digest, sha, deck = evaluate_point(
-            sim, decks["run"], spec, params, iter_dir, sim_mode="aps"
+            sim, run_deck, spec, params, iter_dir, sim_mode="aps", project_dir=ledger.root
         )
         rec = IterationRecord(
             iter_id=iter_id,
@@ -463,7 +693,11 @@ def build_parser() -> argparse.ArgumentParser:
     # init-project
     sp = sub.add_parser("init-project", help="Initialize optimization project spec and starter decks.")
     sp.add_argument("project_dir")
-    sp.add_argument("--circuit", choices=["current_mirror_2t", "current_mirror_cascode"], default="current_mirror_2t")
+    sp.add_argument(
+        "--circuit",
+        default="current_mirror_2t",
+        help="Circuit template or custom block name (e.g. current_mirror_2t, current_mirror_cascode, ota_5t, tia_siso, custom).",
+    )
     sp.add_argument("--polarity", choices=["nmos", "pmos"], default="nmos")
     sp.add_argument("--pdk", default="tsmc65")
     sp.add_argument("--vdd", default="1.2")
@@ -475,9 +709,15 @@ def build_parser() -> argparse.ArgumentParser:
     # discover-pdk
     sp = sub.add_parser("discover-pdk", help="Inspect live Virtuoso PDK symbol pins and editable CDF parameters.")
     sp.add_argument("project_dir")
-    sp.add_argument("--lib", required=True, help="PDK library name in Virtuoso (e.g. tsmcN65).")
-    sp.add_argument("--nmos", default=None, help="NMOS cell name (e.g. nch).")
-    sp.add_argument("--pmos", default=None, help="PMOS cell name (e.g. pch).")
+    sp.add_argument("--lib", required=True, help="PDK library name in Virtuoso (e.g. tsmcN65, silterraC13).")
+    sp.add_argument("--nmos", default=None, help="Primary NMOS cell name (e.g. nch, nm_hp).")
+    sp.add_argument("--pmos", default=None, help="Primary PMOS cell name (e.g. pch, pm_hpl).")
+    sp.add_argument(
+        "--device",
+        action="append",
+        default=[],
+        help="Additional PDK cell(s) as ALIAS=CELL or CELL (repeatable, e.g. --device nm_hpl=nm_hpl).",
+    )
     sp.add_argument("--pdk-name", default=None)
     sp.add_argument("--corner", default="tt")
     sp.add_argument("--model-include", action="append", default=[])
@@ -485,7 +725,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=_cmd_discover_pdk)
 
     # build-schematic
-    sp = sub.add_parser("build-schematic", help="Draw current mirror schematic in Virtuoso with PDK CDF callbacks.")
+    sp = sub.add_parser("build-schematic", help="Draw built-in schematic in Virtuoso with PDK CDF callbacks.")
     sp.add_argument("project_dir")
     sp.add_argument("--lib", required=True)
     sp.add_argument("--cell", required=True)
@@ -496,7 +736,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=_cmd_build_schematic)
 
     # export-and-split
-    sp = sub.add_parser("export-and-split", help="Export golden netlist from Virtuoso and split dut/tb/runs.")
+    sp = sub.add_parser("export-and-split", help="Export golden netlist from Virtuoso and extract model includes.")
     sp.add_argument("project_dir")
     sp.add_argument("--lib", required=True)
     sp.add_argument("--cell", required=True)
@@ -515,7 +755,7 @@ def build_parser() -> argparse.ArgumentParser:
     # eval
     sp = sub.add_parser("eval", help="Evaluate one parameter point, analyze PSF, and log rationale to iterations.jsonl.")
     sp.add_argument("project_dir")
-    sp.add_argument("--params", required=True, help="JSON dict of parameter overrides.")
+    sp.add_argument("--params", required=True, help="JSON dict or k=v pairs of parameter overrides.")
     sp.add_argument("--rationale", required=True, help="Physical design rationale for this iteration.")
     sp.add_argument("--expected", default="", help="Expected metric change direction.")
     sp.add_argument("--phase", choices=["smoke", "physics", "sensitivity", "optimizer", "cdf_verify", "signoff"], default="physics")
@@ -558,7 +798,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=_cmd_rollback)
 
     # report
-    sp = sub.add_parser("report", help="Build HISTORY.md and tools/signoff.py HTML review dashboard.")
+    sp = sub.add_parser("report", help="Build HISTORY.md and HTML signoff review dashboard.")
     sp.add_argument("project_dir")
     sp.add_argument("--title", default=None)
     sp.set_defaults(func=_cmd_report)

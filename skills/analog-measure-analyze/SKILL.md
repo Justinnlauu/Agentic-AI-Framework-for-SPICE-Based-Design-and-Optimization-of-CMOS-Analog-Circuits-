@@ -1,33 +1,41 @@
 ---
 name: analog-measure-analyze
-description: "Steps 3-4 of CMOS analog design: run standalone Spectre simulations (single or parallel SpectrePool) and extract deterministic electrical metrics and per-transistor DC operating-point digests from PSF ASCII outputs."
+description: "Steps 3-4 of CMOS analog design: run standalone Spectre simulations (single or parallel SpectrePool) on any analog circuit and extract deterministic AC/STB, DC, Transient/Eye-Diagram, Noise, and role-aware MOS operating-point digests from PSF ASCII outputs."
 ---
 
-# Spectre Measurement & Deterministic Analysis (Steps 3–4)
+# Universal Spectre Measurement & Deterministic PSF Analysis (Steps 3–4)
 
-Use standalone Spectre execution via [`skills/spectre/SKILL.md`](../spectre/SKILL.md) for fast inner-loop runs without blocking the Virtuoso CIW. Always rely on deterministic Python PSF extractors (`virtuoso_bridge.spectre.psf` + `analog_agent`) rather than reading raw waveform dumps into context.
+Use standalone Spectre execution via [`skills/spectre/SKILL.md`](../spectre/SKILL.md) for fast inner-loop runs without blocking the Virtuoso CIW. Always extract compact, deterministic metrics via `analog_agent.analysis.metrics` (configured in `spec.yaml` or a project-local `measure.py`) rather than dumping raw PSF waveforms into LLM context.
+
+## Three Ways Metrics Are Extracted (`runner.py`)
+
+1. **Declarative `metric_extractors` in `spec.yaml` (Recommended for Standard Circuits)**:
+   - Supports 16 built-in extractors across AC/STB (`ac_gain_db`, `ac_bw_3db_hz`, `ac_ugbw_hz`, `ac_phase_margin_deg`, `ac_peaking_db`, `ac_group_delay_ripple_s`), DC (`dc_scalar`, `dc_power_w`, `dc_swing_compliance_v`), Transient & High-Speed Links (`tran_pp`, `tran_overshoot_pct`, `tran_slew_rate_v_per_s`, `tran_settling_time_s`, `tran_eye_height_v`, `tran_eye_width_s`), Noise (`noise_integrated_rms`), and composite FoM expressions (`expr`).
+   - Differential outputs work directly via `"VOP-VON"` signal syntax.
+   - Full YAML catalog and options: [`references/psf-extractors.md`](references/psf-extractors.md).
+2. **Project-Local Python Plugin (`optimization/<project>/measure.py`)**:
+   - For specialized domain post-processing (e.g., coherent FFT SNDR/ENOB, PSS/Pnoise jitter, multi-eye BER contours), define `def analyze(raw_dir: Path, spec: DesignSpec) -> dict[str, float | None]: ...` in `optimization/<project>/measure.py` (or set `custom_analyzer: "measure.py:analyze"` in `spec.yaml`).
+   - `analog-agent` automatically merges your returned metrics with auto-discovered MOS `TransistorOP` records and `SpecConstraint` margin scoring.
+3. **Built-In Circuit Templates** (e.g., `current_mirror_2t`, `current_mirror_cascode`).
 
 ## Running & Analyzing One Design Point
 
 ```bash
 analog-agent eval optimization/<project> \
-  --params '{"w_unit":"2u","l_mir":"250n","nf_ref":2,"nf_out":2}' \
-  --rationale "Baseline 2T mirror sizing at nominal bias" \
-  --expected "Check baseline saturation margin, Rout, and Vout_min" \
+  --params '{"w_in":"8u","l_in":"130n","r_f":"500"}' \
+  --rationale "Widen input stage at minimum L to push input pole past target BW" \
+  --expected "Increase bw_3db_hz while keeping peaking_db <= 1.2 dB" \
   --mode ax
 ```
 
 What `analog-agent eval` guarantees:
-- Snaps every parameter to the PDK legal grid and bounds from `spec.yaml`.
-- Renders an immutable, self-contained `runs/iter_NNN/` snapshot with local `dut/` & `tb/` staged via Spectre `include_files` (works identically locally and over SSH).
-- Executes Spectre with `-format psfascii` and checks `result.ok` strictly (non-empty `result.data` on a `PARTIAL`/`FAILURE` run is never treated as valid).
-- Extracts a compact `AnalysisDigest` JSON containing:
-  - **`transistors`**: Per-MOS `region` (`0=cutoff, 1=triode, 2=saturation, 3=subthreshold`), `id_a`, `vgs_v`, `vth_v`, `vov_v`, `vds_v`, `vdsat_v`, `sat_margin_v = |Vds| - |Vdsat|`, `gm_s`, `gds_s`, `gm_over_id`, `intrinsic_gain`, `cgg_f`.
-  - **`metrics`**: `i_ref_a`, `i_out_nom_a`, `mirror_ratio`, `ratio_error_pct`, `r_out_dc_ohm`, `r_out_ac_ohm`, `v_out_min_v`, `zout_bw_hz`, `c_out_f`, `p_dc_w`, `min_sat_margin_v`.
-  - **`margins`**: Signed margin per `SpecConstraint` plus `all_hard_passed`, `total_violation`, `scalar_score`, and physics `diagnostics`.
+- Snaps every parameter to legal PDK grids/bounds from `spec.yaml` and injects `testbench_vars` + `parameters` in place.
+- Stages local relative `dut/` & `tb/` includes into an immutable, SHA-256-hashed `runs/iter_NNN/` snapshot (identical locally and over SSH).
+- Checks `result.ok` strictly (never treats partial/failed Spectre data as valid).
+- Auto-discovers **all** MOS operating points from `dcOpInfo.info`, checks each transistor against `device_roles` (`expected_region`: `saturation`, `triode`, `cutoff`, `subthreshold`, or `any`), and returns a structured `AnalysisDigest` (`transistors`, `metrics`, signed `margins`, `all_hard_passed`, `scalar_score`, and physics `diagnostics`).
 
 ## Simulation Mode Discipline
 
-- Daily inner-loop iterations: `--mode ax` (`+preset=ax +mt`, ~2× faster with minimal accuracy loss).
+- Daily inner-loop iterations: `--mode ax` (`+preset=ax +mt`, ~2× faster; falls back to `--mode spectre` or `--mode aps` if Spectre X is unlicensed—check `virtuoso-bridge status`).
 - Final post-CDF / signoff checks: `--mode aps` (reference gold accuracy).
-- Avoid `--mode lx` or `--mode vx` for transient signal fidelity; check [`skills/spectre/SKILL.md`](../spectre/SKILL.md) for mode trade-offs and long-transient timeout (`--timeout 3600`).
+- Long transient / PRBS / transient-noise runs: use `save=selected` (`strobeoutput=strobeonly` where appropriate) and increase `--timeout 3600` per [`skills/spectre/SKILL.md`](../spectre/SKILL.md).

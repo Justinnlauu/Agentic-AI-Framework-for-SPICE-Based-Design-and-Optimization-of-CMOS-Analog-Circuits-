@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
-from analog_agent.pdk import format_eng, snap_params
+from analog_agent.bridge.pdk import format_eng, snap_params
 from analog_agent.schemas import (
     MOS_REGION_NAMES,
     AnalysisDigest,
@@ -67,7 +67,7 @@ def default_current_mirror_spec(
             grid=1,
             kind="int",
             unit="",
-            cdf_targets=["M_REF:nf"],
+            cdf_targets=["M_REF:nf", "M_CAS_REF:nf"] if circuit_type == "current_mirror_cascode" else ["M_REF:nf"],
         ),
         ParameterSpec(
             name="nf_out",
@@ -76,7 +76,7 @@ def default_current_mirror_spec(
             grid=1,
             kind="int",
             unit="",
-            cdf_targets=["M_OUT:nf"],
+            cdf_targets=["M_OUT:nf", "M_CAS_OUT:nf"] if circuit_type == "current_mirror_cascode" else ["M_OUT:nf"],
         ),
     ]
 

@@ -3,9 +3,9 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "virtuoso-bridge"
-version = "1.0.0"
-description = "Lightweight Python bridge for Cadence Virtuoso SKILL execution and Spectre simulation"
+name = "analog-agent"
+version = "0.1.0"
+description = "Agentic AI framework for closed-loop SPICE/Spectre-based CMOS analog IC design and optimization"
 requires-python = ">=3.9"
 dependencies = [
     "python-dotenv>=1.0",
@@ -16,29 +16,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Schematic → Visio export (`virtuoso-bridge export-visio`).  Drives
-# Microsoft Visio via COM, Windows-only.  The pure model layer in
-# `virtuoso/visio.py` has no extra deps and stays importable everywhere.
-visio = ["pywin32; sys_platform == 'win32'"]
-# Persistent SSH transport with real multi-session multiplexing. This avoids
-# Windows OpenSSH ControlMaster limitations while keeping local mode lightweight.
+# Persistent SSH transport with real multi-session multiplexing.
 ssh = ["paramiko>=3.5", "PySocks>=1.7.1"]
-# Optional labels and legends on MCP waveform PNG previews. Without Pillow the
-# image remains available and its axes/legend are supplied as tool text.
-mcp-visuals = ["Pillow>=10.0"]
-# Complete test environment, including the optional SSH backend exercised by
-# the transport suite.
+# Development & offline test environment.
 dev = [
-    "jsonschema>=4.18","pytest>=7.0", "paramiko>=3.5", "PySocks>=1.7.1"]
+    "jsonschema>=4.18",
+    "pytest>=7.0",
+    "paramiko>=3.5",
+    "PySocks>=1.7.1",
+]
 
 [project.scripts]
-virtuoso-bridge = "virtuoso_bridge.cli:main"
 analog-agent = "analog_agent.cli:main"
+virtuoso-bridge = "virtuoso_bridge.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src", "."]
-include = ["virtuoso_bridge*", "analog_agent*"]
-exclude = ["analog_agent.tests*"]
+include = ["analog_agent*", "virtuoso_bridge*"]
+exclude = ["tests*"]
 
 [tool.setuptools.package-data]
 "virtuoso_bridge.resources" = [".env_template"]
@@ -48,5 +43,5 @@ exclude = ["analog_agent.tests*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = [".", "src"]
 addopts = "-q"

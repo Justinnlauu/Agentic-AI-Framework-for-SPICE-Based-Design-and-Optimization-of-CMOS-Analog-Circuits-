@@ -1,23 +1,45 @@
+# Environments & secrets
 .env
+.env.*
 .venv/
 uv.lock
+
+# Python & build caches
 __pycache__/
+*.py[cod]
 *.egg-info/
 dist/
 build/
 .pytest_cache/
+
+# Archived / legacy artifacts
+_archive/
+
+# Live optimization workspaces & simulation outputs
+optimization/
+runs/
 output/
 logs/
-example_artifacts/
 tmp/
-skillbridge/
-arxiv/
-texput.log
+WORK/
+*.raw
+*.raw/
+*.psf
+*.psf/
 *.log
-optimization/
-reference/
+*.out
+*.csv
+*.tran
+*.ac
+*.dc
+*.stb
+*.noise
+*.ahdlSimDB/
+*.png
+*.pdf
+*.svg
+
+# Editor / OS
 .vscode/
 .DS_Store
 .claude/
-spectre.out
-WORK

@@ -47,6 +47,7 @@ class PDKProfile(BaseModel):
     lib: str
     nmos: PDKDeviceProfile | None = None
     pmos: PDKDeviceProfile | None = None
+    devices: dict[str, PDKDeviceProfile] = Field(default_factory=dict)
     model_includes: list[str] = Field(default_factory=list)
     default_corner: str = "tt"
     discovered_at: str = Field(default_factory=utc_now_iso)
@@ -55,7 +56,11 @@ class PDKProfile(BaseModel):
 
 
 class ParameterSpec(BaseModel):
-    """Bounds, grid, and CDF mapping for one tunable circuit parameter."""
+    """Bounds, grid, and CDF mapping for one tunable circuit parameter.
+
+    ``cdf_targets`` entries follow ``"<INST>:<param_or_shorthand>"``, e.g.
+    ``"MN_INP:wf"``, ``"M_REF:nf"``, ``"R_F1:r"``, ``"L_PK_O:l"``.
+    """
 
     name: str
     min_val: float
@@ -78,11 +83,52 @@ class SpecConstraint(BaseModel):
     tolerance: float = 0.0
 
 
+class DeviceRoleSpec(BaseModel):
+    """Expected DC operating-point role for one transistor instance."""
+
+    inst: str
+    expected_region: Literal["saturation", "triode", "cutoff", "subthreshold", "any"] = "saturation"
+    min_sat_margin_v: float | None = 0.05
+    role_note: str = ""
+
+
+ExtractorKind = Literal[
+    "ac_gain_db",
+    "ac_bw_3db_hz",
+    "ac_ugbw_hz",
+    "ac_phase_margin_deg",
+    "ac_peaking_db",
+    "ac_group_delay_ripple_s",
+    "dc_scalar",
+    "dc_power_w",
+    "dc_swing_compliance_v",
+    "tran_pp",
+    "tran_overshoot_pct",
+    "tran_slew_rate_v_per_s",
+    "tran_settling_time_s",
+    "tran_eye_height_v",
+    "tran_eye_width_s",
+    "noise_integrated_rms",
+    "expr",
+]
+
+
+class MetricExtractorSpec(BaseModel):
+    """Declarative PSF metric extraction rule stored in ``spec.yaml``."""
+
+    name: str
+    kind: ExtractorKind
+    signal: str = ""
+    ref_signal: str | None = None
+    analysis_file: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
 class DesignSpec(BaseModel):
-    """Machine-readable design specification contract for one analog block."""
+    """Machine-readable design specification contract for any CMOS analog block."""
 
     project_name: str
-    circuit_type: Literal["current_mirror_2t", "current_mirror_cascode"] = "current_mirror_2t"
+    circuit_type: str = "current_mirror_2t"
     polarity: Literal["nmos", "pmos"] = "nmos"
     vdd_v: float = 1.2
     i_ref_a: float = 50e-6
@@ -91,6 +137,13 @@ class DesignSpec(BaseModel):
     v_cas_bias_v: float | None = None
     temp_c: float = 27.0
     compliance_tol_pct: float = 5.0
+    dut_netlist: str | None = None
+    tb_netlists: list[str] = Field(default_factory=list)
+    run_netlist: str = "netlist/runs/run_base.scs"
+    testbench_vars: dict[str, float] = Field(default_factory=dict)
+    device_roles: list[DeviceRoleSpec] = Field(default_factory=list)
+    metric_extractors: list[MetricExtractorSpec] = Field(default_factory=list)
+    custom_analyzer: str | None = None
     parameters: list[ParameterSpec] = Field(default_factory=list)
     constraints: list[SpecConstraint] = Field(default_factory=list)
     objective_metric: str = "p_dc_w"
@@ -104,6 +157,8 @@ class TransistorOP(BaseModel):
     inst: str
     region: int | None = None
     region_name: str = "unknown"
+    expected_region: str | None = None
+    role_ok: bool | None = None
     id_a: float | None = None
     vgs_v: float | None = None
     vth_v: float | None = None
@@ -144,6 +199,7 @@ class AnalysisDigest(BaseModel):
     total_violation: float = 0.0
     scalar_score: float = 1e6
     diagnostics: list[str] = Field(default_factory=list)
+    pareto_conflicts: list[str] = Field(default_factory=list)
 
 
 class IterationRecord(BaseModel):

@@ -1,56 +1,70 @@
 ---
 name: analog-sizing-iterate
-description: "Steps 5-7 of CMOS analog design: update transistor sizing using physics rationale, parallel sensitivity probing, and numerical refinement; maintain the structured iteration ledger with rollback; and back-annotate winning parameters into Virtuoso with PDK CDF callbacks."
+description: "Steps 5-7 of CMOS analog design: iteratively size any CMOS analog circuit (current mirrors, CS/diff-pair amplifiers, OTAs, multi-stage op-amps, wideband TIAs, limiting amplifiers, comparators, bias/bandgaps) using universal gm/Id physics, parallel Spectre sensitivity probing, bounded numerical optimization, structured rollback logging, and generic Virtuoso CDF back-annotation."
 ---
 
-# Physics-Guided Sizing, Logging & Virtuoso Back-Annotation (Steps 5–7)
+# Universal Physics-Guided Analog Sizing, Logging & Back-Annotation (Steps 5–7)
 
-Combine analog circuit intuition with parallel Spectre probing and structured checkpointing so every iteration is explainable, reversible, and ultimately verified with live PDK CDF callbacks.
+Drive SPICE sizing across **any** CMOS analog block using a four-tier hierarchy—fixing DC operating-region legality first, decoupling small/large-signal trade-offs via measured parallel sensitivities, applying numerical fine-tuning inside the feasible basin, and syncing winning parameters back to Virtuoso with real PDK CDF callbacks.
 
-## Step 5: Reasoned Sizing Strategy
+## Step 5: Universal 4-Tier Sizing Methodology
 
-1. **Operating-Region Repair First (DC OP Table)**:
-   - Inspect `digest.transistors`. If any mirror transistor is in `cutoff` or `triode` (`region != 2` or `sat_margin_v < 50 mV`), fix bias/overdrive before tuning small-signal metrics.
-   - To reduce $V_{DSAT}$ (lower `v_out_min_v`, improve headroom): increase `w_unit` or `nf` at fixed $I_D$ (increases $g_m/I_D$, lowers $V_{OV}$).
-   - To increase output resistance `r_out_dc_ohm` and reduce systematic `ratio_error_pct` (channel-length modulation): increase `l_mir` (keeping an eye on $V_{DSAT}$ and output capacitance `c_out_f`).
-   - For accurate mirroring ratios, prefer integer unit-finger ratios (`nf_out / nf_ref`) with identical `w_unit` and `l_mir` for layout matching.
+### Tier 1 — Role-Aware DC Bias & Operating-Region Legality (Hard Gate)
+Inspect `digest.transistors` before tuning AC/transient specs. Every MOS device is checked against its declared `expected_region` in `spec.yaml` (`device_roles`):
+- **`saturation`** (amplifiers, mirrors, cascodes, tail sources): require `region == 2` and `sat_margin_v = |Vds| - |Vdsat| >= 50 mV`.
+- **`triode`** (switches, linear degeneration / VGA pass-FETs): require `region == 1`.
+- **`cutoff`** (standby swing clamps such as `MN_CL_*` / `MP_CL_*` at nominal DC): require `region == 0` so clamps do not load small-signal gain.
+- **`subthreshold`** (ultra-low-power weak-inversion stages): require `region == 3`.
 
-2. **Measure Real Sensitivities in Parallel (`SpectrePool`)**:
-   ```bash
-   analog-agent sensitivity optimization/<project> --delta 0.15 --max-workers 4
-   ```
-   Use the returned `metric_deltas` and `elasticities` to pick decoupled parameter moves rather than guessing step sizes.
+**Universal $g_m/I_D$ Physical Levers**:
+| Knob Change | Primary Physical Effect | Secondary Trade-Off / Cost |
+| :--- | :--- | :--- |
+| **$\uparrow W$ (or `nf`) at fixed $I_D, L$** | $\uparrow g_m/I_D$, $\uparrow g_m$ (sub-linear), $\downarrow V_{OV}$ & $\downarrow V_{DSAT}$ (more voltage headroom) | $\uparrow C_{gg}, C_{dd}$ (pushes parasitic poles lower) |
+| **$\uparrow L$ at fixed $W/L, I_D$** | $\uparrow r_o = 1/g_{ds}$, $\uparrow$ intrinsic gain $g_m/g_{ds}$, $\downarrow 1/f$ noise & Pelgrom mismatch ($\propto 1/\sqrt{WL}$) | $\downarrow f_T \propto 1/L^2$, $\uparrow C_{gg}$ (lower speed) |
+| **$\uparrow I_D$ and $\uparrow W$ together (constant $g_m/I_D$)** | Scales $g_m$ and bandwidth up linearly, $\downarrow$ thermal noise ($\overline{v_n^2} \propto 1/g_m$) at constant $V_{OV}$ & $f_T$ | Linearly $\uparrow P_{DC}$ |
+| **$\uparrow R$ / $\uparrow L_{pk}$ / $\uparrow C_c$ (passives)** | Tunes transimpedance / damping / peaking $Q$ / dominant pole directly without shifting MOS $g_m/I_D$ | Headroom ($I_D R$ drop), area, or transient ringing |
 
-3. **Optional Numerical Fine-Tuning**:
-   Once all devices are cleanly in saturation and close to spec, hand off coupled fine-tuning to the optimizer (see also [`skills/optimizer/SKILL.md`](../optimizer/SKILL.md)):
-   ```bash
-   analog-agent optimize optimization/<project> --method coordinate --max-evals 15
-   # or --method scipy / --method turbo when installed
-   ```
+### Tier 2 — Parallel Sensitivity Jacobian & Trade-Off Decoupling (`SpectrePool`)
+Never guess coupled multi-parameter step sizes blindly. Measure local elasticities $S^M_P = \frac{\partial \ln |M|}{\partial \ln |P|}$ in parallel:
+```bash
+analog-agent sensitivity optimization/<project> --delta 0.15 --max-workers 4
+```
+- Pair each failing constraint with the parameter having the largest aligned elasticity and smallest cross-coupling onto already-passing constraints.
+- Load the matching **circuit-class playbook** on demand for domain-specific equations and trade-off levers:
+  - **Current mirrors & bias references**: [`references/current-mirrors-and-bias.md`](references/current-mirrors-and-bias.md)
+  - **Amplifiers, OTAs & multi-stage op-amps**: [`references/ota-and-opamps.md`](references/ota-and-opamps.md)
+  - **Wideband TIAs, limiting amplifiers & optical RX**: [`references/wideband-tia-and-la.md`](references/wideband-tia-and-la.md)
+  - **Dynamic comparators & regenerative latches**: [`references/comparators-and-latches.md`](references/comparators-and-latches.md)
 
-4. **Topology Escalation**:
-   If a 2-transistor mirror cannot simultaneously achieve target `r_out_dc_ohm` and `v_out_min_v` (diagnostics will flag this conflict), escalate to `current_mirror_cascode` (re-initialize or create a sibling project with `--circuit current_mirror_cascode`) instead of pushing `l_mir` or `w_unit` to unreasonable extremes.
+### Tier 3 — Bounded Numerical Fine-Tuning
+Once all devices satisfy their DC roles (`role_ok == true`) and hard constraints are near spec, hand off coupled fine-tuning to the bounded optimizer via `analog-agent optimize`:
+```bash
+analog-agent optimize optimization/<project> --method coordinate --max-evals 20
+# or --method scipy (<=5 smooth params) / --method turbo (4-20 coupled params)
+```
 
-## Step 6: Structured Logging, Rollback & Visual Report
+### Tier 4 — Generalized Pareto-Wall Detection & Topology Escalation
+Inspect `pareto_conflicts` returned by `analog-agent sensitivity` (and `digest.diagnostics`). When two failing hard constraints pull every sensitive parameter in opposite directions (e.g., 2T mirror $R_{out}$ vs. $V_{out,\min}$; 5T OTA DC gain vs. output swing; R-feedback TIA gain vs. $-3\text{ dB}$ BW at fixed $C_{PD}$), **stop pushing sizes to extreme bounds** and propose a concrete topology escalation from the relevant reference playbook.
 
-- Every `analog-agent eval` call appends to `optimization/<project>/iterations.jsonl` with `param_diff`, `rationale`, `expected_effects`, `netlist_sha256`, `digest`, and `is_best`.
-- Review progress compactly:
+## Step 6: Structured Experiment Ledger, Rollback & Reporting
+
+- Every `analog-agent eval` logs `param_diff`, physical `--rationale`, `--expected`, `netlist_sha256`, `digest`, and `is_best` to `optimization/<project>/iterations.jsonl`.
+- Inspect dynamic constraint progress (columns adapt automatically to `spec.yaml`):
   ```bash
   analog-agent history optimization/<project> --last 15
   ```
-- If an exploratory step degrades violation or fails convergence, roll back cleanly:
+- Roll back immediately if an exploratory jump degrades `total_violation` or breaks convergence:
   ```bash
   analog-agent rollback optimization/<project>
   ```
-- Generate the static HTML review dashboard (`tools/signoff.py`) + `HISTORY.md`:
+- Export `HISTORY.md` and the static HTML review dashboard (`analog_agent/optimizer/signoff.py`):
   ```bash
   analog-agent report optimization/<project>
   ```
 
-## Step 7: Outer-Loop Virtuoso CDF Back-Annotation & Signoff
+## Step 7: Generic Outer-Loop Virtuoso CDF Back-Annotation & Signoff
 
-Once all hard nominal constraints pass, sync the best checkpoint back to the Virtuoso schematic so **real PDK CDF callbacks** (`fingers`, `ad/as/pd/ps`, stress/proximity params) run, then re-verify in `+preset=aps`:
-
+Map every tunable parameter in `spec.yaml` to schematic instances via `cdf_targets` (`"<INST>:<shorthand_or_cdf>"` or `"<INST>@<device_alias>:<shorthand_or_cdf>"`, supporting MOS `w`/`wf`/`l`/`nf`/`m` and passives `r`/`c`/`l`), then sync the winning checkpoint to Virtuoso and re-verify in golden `+preset=aps`:
 ```bash
 analog-agent backannotate optimization/<project> \
   --lib <workLib> \
@@ -58,5 +72,4 @@ analog-agent backannotate optimization/<project> \
   --guard \
   --verify-sim
 ```
-
-If post-CDF verification shifts any metric outside spec, run 1–2 calibration iterations on the post-CDF netlist and re-sync. For final PVT corner and Monte Carlo signoff in ADE Maestro, follow [`skills/virtuoso/references/simulation-flow.md`](../virtuoso/references/simulation-flow.md).
+If post-CDF parasitics (`ad/as/pd/ps`) shift any metric outside spec, run 1–2 calibration steps and re-sync.
