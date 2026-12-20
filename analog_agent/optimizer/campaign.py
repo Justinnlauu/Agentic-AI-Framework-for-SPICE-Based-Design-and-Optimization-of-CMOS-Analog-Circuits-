@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import shutil
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -85,6 +86,8 @@ def run_multi_trial_campaign(
         for method in methods:
             for t_idx in range(n_trials):
                 trial_dir = out_root / circuit_key / method / f"trial_{t_idx + 1:02d}"
+                if trial_dir.exists():
+                    shutil.rmtree(trial_dir)
                 ledger = ProjectLedger(trial_dir)
                 eval_fn = evaluator_factory(spec, bench_dir, trial_dir)
                 seed = base_seed + t_idx * 31

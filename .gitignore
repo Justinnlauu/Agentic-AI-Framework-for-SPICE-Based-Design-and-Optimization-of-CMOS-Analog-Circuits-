@@ -18,6 +18,7 @@ _archive/
 # Live optimization workspaces & simulation outputs
 optimization/
 runs/
+!benchmarks/**/netlist/runs/
 output/
 logs/
 tmp/

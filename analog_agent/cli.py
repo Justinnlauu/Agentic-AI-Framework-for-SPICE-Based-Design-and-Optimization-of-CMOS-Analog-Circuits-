@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from analog_agent.analysis.gm_id import synthesize_gm_id_initial_params
 from analog_agent.analysis.report import generate_full_report, load_campaign_trials
+from analog_agent.analysis.skill_eval import evaluate_all_skills, render_skill_evaluation_markdown
 from analog_agent.bridge.backannotate import sync_params_to_schematic
 from analog_agent.circuits.current_mirror import (
     build_current_mirror_schematic,
@@ -18,6 +20,7 @@ from analog_agent.circuits.current_mirror import (
     extract_model_includes_from_raw_netlist,
     generate_current_mirror_decks,
 )
+from analog_agent.circuits.physics_models import list_all_benchmark_dirs, make_physics_evaluator
 from analog_agent.optimizer.baselines import STRATEGY_NAMES, run_strategy
 from analog_agent.optimizer.campaign import run_multi_trial_campaign
 from analog_agent.optimizer.ledger import ProjectLedger, estimate_llm_cost_usd
@@ -722,14 +725,17 @@ def _make_live_spectre_eval_fn(
 def _cmd_baseline(args: argparse.Namespace) -> int:
     ledger = ProjectLedger(args.project_dir)
     spec = ledger.load_spec()
-    eval_fn = _make_live_spectre_eval_fn(
-        spec,
-        ledger.root,
-        ledger.root,
-        sim_mode=args.mode,
-        timeout=args.timeout,
-        profile=args.profile,
-    )
+    if getattr(args, "evaluator", "spectre") == "physics":
+        eval_fn = make_physics_evaluator(spec, ledger.root)
+    else:
+        eval_fn = _make_live_spectre_eval_fn(
+            spec,
+            ledger.root,
+            ledger.root,
+            sim_mode=args.mode,
+            timeout=args.timeout,
+            profile=args.profile,
+        )
     out = run_strategy(
         args.method,
         spec,
@@ -745,7 +751,11 @@ def _cmd_baseline(args: argparse.Namespace) -> int:
 
 
 def _cmd_campaign(args: argparse.Namespace) -> int:
+    evaluator_kind = getattr(args, "evaluator", "spectre")
+
     def _factory(spec: DesignSpec, bench_dir: Path, trial_dir: Path) -> Any:
+        if evaluator_kind == "physics":
+            return make_physics_evaluator(spec, bench_dir)
         return _make_live_spectre_eval_fn(
             spec,
             bench_dir,
@@ -764,6 +774,7 @@ def _cmd_campaign(args: argparse.Namespace) -> int:
         n_trials=args.n_trials,
         max_evals=args.max_evals,
         base_seed=args.seed,
+        start_jitter_frac=float(getattr(args, "jitter", 0.25)),
     )
     _print_json(summary)
     return 0
@@ -779,6 +790,119 @@ def _cmd_analyze_campaign(args: argparse.Namespace) -> int:
     _print_json(
         {
             "ok": True,
+            "json_path": out["json_path"],
+            "markdown_path": out["markdown_path"],
+            "latex_path": out["latex_path"],
+            "plots": out["plots"],
+        }
+    )
+    return 0
+
+
+def _cmd_synthesize_init(args: argparse.Namespace) -> int:
+    ledger = ProjectLedger(args.project_dir)
+    spec = ledger.load_spec()
+    params, info = synthesize_gm_id_initial_params(spec)
+    payload: dict[str, Any] = {
+        "ok": True,
+        "circuit_type": spec.circuit_type,
+        "tunable_dim_D": spec.tunable_dim_d,
+        "params": params,
+        "formatted": {k: format_eng(v) for k, v in params.items()},
+        "synthesis": info,
+    }
+    if getattr(args, "verify_physics", False):
+        digest = make_physics_evaluator(spec, ledger.root)(params, "gm_id_init_verify")
+        payload["physics_check"] = {
+            "all_hard_passed": digest.all_hard_passed,
+            "svs": digest.svs,
+            "min_vds_margin_mv": digest.min_vds_margin_mv,
+            "total_gate_area_um2": digest.total_gate_area_um2,
+            "metrics": digest.metrics,
+        }
+    _print_json(payload)
+    return 0
+
+
+def _cmd_eval_skills(args: argparse.Namespace) -> int:
+    eval_rep = evaluate_all_skills(
+        n_trials=args.n_trials,
+        max_evals=args.max_evals,
+        base_seed=args.seed,
+    )
+    md_text = render_skill_evaluation_markdown(eval_rep)
+    out_paths: dict[str, str] = {}
+    if args.output_dir:
+        out_dir = Path(args.output_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        jpath = out_dir / "skill_evaluation.json"
+        mpath = out_dir / "SKILL_EVALUATION.md"
+        jpath.write_text(json.dumps(eval_rep, indent=2), encoding="utf-8")
+        mpath.write_text(md_text, encoding="utf-8")
+        out_paths["json_path"] = str(jpath)
+        out_paths["markdown_path"] = str(mpath)
+    if args.markdown_out:
+        mp = Path(args.markdown_out)
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        mp.write_text(md_text, encoding="utf-8")
+        out_paths["markdown_out"] = str(mp)
+    _print_json(
+        {
+            "ok": True,
+            "n_skills": eval_rep["n_skills"],
+            "mean_contract_score": eval_rep["mean_contract_score"],
+            "mean_empirical_score": eval_rep["mean_empirical_score"],
+            "mean_overall_score": eval_rep["mean_overall_score"],
+            "outputs": out_paths,
+        }
+    )
+    return 0
+
+
+def _cmd_benchmark_scorecard(args: argparse.Namespace) -> int:
+    benches = [Path(b) for b in args.benchmarks] if args.benchmarks else list_all_benchmark_dirs()
+    methods = [m.strip() for m in args.methods.split(",") if m.strip()]
+    out_root = Path(args.output_dir)
+    camp_dir = out_root / "campaign"
+    rep_dir = out_root / "report"
+
+    summary = run_multi_trial_campaign(
+        benches,
+        camp_dir,
+        lambda spec, bdir, _tdir: make_physics_evaluator(spec, bdir),
+        methods=methods,
+        n_trials=args.n_trials,
+        max_evals=args.max_evals,
+        base_seed=args.seed,
+        start_jitter_frac=args.jitter,
+    )
+    trials = load_campaign_trials(summary["summary_path"])
+    header_note = (
+        f"> **Evaluation Scope (Offline Compact-Physics Benchmark):** Generated offline across **{len(benches)} circuits** "
+        f"(`{args.n_trials}` independent trials/circuit × `{len(methods)}` strategies = **{len(trials)} trials**, "
+        f"budget = `{args.max_evals}`, shared initial parameter jitter = `±{args.jitter*100:.0f}%`, seed = `{args.seed}`) "
+        "using `analog_agent.circuits.physics_models`. Live Cadence Spectre / foundry PDK runs must be verified separately with `--evaluator spectre`.\n"
+        ">\n"
+        f"> **Reproduce:** `analog-agent benchmark-scorecard {args.output_dir} --n-trials {args.n_trials} "
+        f"--max-evals {args.max_evals} --jitter {args.jitter:g} --seed {args.seed}`"
+    )
+    out = generate_full_report(
+        trials, rep_dir, reference_method=args.reference_method, header_note=header_note
+    )
+    if args.markdown_out:
+        mp = Path(args.markdown_out)
+        mp.parent.mkdir(parents=True, exist_ok=True)
+        mp.write_text(Path(out["markdown_path"]).read_text(encoding="utf-8"), encoding="utf-8")
+    _print_json(
+        {
+            "ok": True,
+            "n_circuits": len(benches),
+            "n_trials_per_circuit": args.n_trials,
+            "methods": methods,
+            "scores": {
+                m: out["report"]["method_summaries"][m]["analog_bench_score"]["total_score"]
+                for m in out["report"]["methods"]
+            },
             "json_path": out["json_path"],
             "markdown_path": out["markdown_path"],
             "latex_path": out["latex_path"],
@@ -994,6 +1118,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("baseline", help="Run a baseline or ablation strategy under a fixed evaluation budget.")
     sp.add_argument("project_dir")
     sp.add_argument("--method", choices=list(STRATEGY_NAMES), default="random")
+    sp.add_argument("--evaluator", choices=["spectre", "physics"], default="spectre")
     sp.add_argument("--max-evals", type=int, default=30)
     sp.add_argument("--seed", type=int, default=42)
     sp.add_argument("--no-early-stop", action="store_true")
@@ -1008,8 +1133,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("output_dir")
     sp.add_argument("--benchmarks", nargs="+", required=True, help="One or more benchmark directories.")
     sp.add_argument("--methods", default="physics_guided", help="Comma-separated strategy list.")
+    sp.add_argument("--evaluator", choices=["spectre", "physics"], default="spectre")
     sp.add_argument("--n-trials", type=int, default=5)
     sp.add_argument("--max-evals", type=int, default=35)
+    sp.add_argument("--jitter", type=float, default=0.25)
     sp.add_argument("--seed", type=int, default=100)
     sp.add_argument("--mode", default="ax")
     sp.add_argument("--timeout", type=int, default=600)
@@ -1022,6 +1149,38 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("output_dir", help="Output directory for report.json, summary.md, summary.tex, and plots.")
     sp.add_argument("--reference-method", default="physics_guided")
     sp.set_defaults(func=_cmd_analyze_campaign)
+
+    # synthesize-init
+    sp = sub.add_parser("synthesize-init", help="Synthesize first-principles gm/Id initial parameters from spec.yaml.")
+    sp.add_argument("project_dir", help="Project or benchmark directory containing spec.yaml.")
+    sp.add_argument("--verify-physics", action="store_true", help="Evaluate synthesized point with compact physics model.")
+    sp.set_defaults(func=_cmd_synthesize_init)
+
+    # eval-skills
+    sp = sub.add_parser("eval-skills", help="Audit all analog-* skills and benchmark their impact on Tier 1-3 circuits.")
+    sp.add_argument("--output-dir", default=None, help="Directory to save skill_evaluation.json and SKILL_EVALUATION.md.")
+    sp.add_argument("--markdown-out", default=None, help="Optional explicit path for Markdown scorecard.")
+    sp.add_argument("--n-trials", type=int, default=5)
+    sp.add_argument("--max-evals", type=int, default=25)
+    sp.add_argument("--seed", type=int, default=100)
+    sp.set_defaults(func=_cmd_eval_skills)
+
+    # benchmark-scorecard
+    sp = sub.add_parser("benchmark-scorecard", help="Run full 8-circuit offline physics benchmark & export AnalogBenchScore report.")
+    sp.add_argument("output_dir", help="Workspace directory for campaign ledgers, JSON, Markdown, LaTeX, and plots.")
+    sp.add_argument("--benchmarks", nargs="*", default=None, help="Optional subset of benchmark dirs (defaults to all 8).")
+    sp.add_argument(
+        "--methods",
+        default="skill_guided,physics_guided,bayesian,random,naive_llm,ablation_no_physics,ablation_no_memory",
+        help="Comma-separated strategy list.",
+    )
+    sp.add_argument("--reference-method", default="physics_guided")
+    sp.add_argument("--n-trials", type=int, default=10)
+    sp.add_argument("--max-evals", type=int, default=25)
+    sp.add_argument("--jitter", type=float, default=0.55)
+    sp.add_argument("--seed", type=int, default=100)
+    sp.add_argument("--markdown-out", default=None, help="Optional explicit path to copy summary.md.")
+    sp.set_defaults(func=_cmd_benchmark_scorecard)
 
     # backannotate
     sp = sub.add_parser("backannotate", help="Sync winning params to Virtuoso schematic with PDK CDF callbacks.")

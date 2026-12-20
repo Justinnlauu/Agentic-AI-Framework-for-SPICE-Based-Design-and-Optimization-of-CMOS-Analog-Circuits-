@@ -455,12 +455,17 @@ def run_naive_llm_baseline(
 
 
 STRATEGY_NAMES: tuple[str, ...] = (
+    "skill_guided",
     "physics_guided",
     "random",
     "bayesian",
     "naive_llm",
     "ablation_no_physics",
     "ablation_no_memory",
+    "ablation_no_stability",
+    "ablation_no_bandgap",
+    "ablation_no_matching",
+    "ablation_no_secant",
 )
 
 
@@ -477,7 +482,7 @@ def run_strategy(
     run_post_signoff_sensitivity: bool = True,
     naive_llm_proposer: NaiveLLMProposer | None = None,
 ) -> dict[str, Any]:
-    """Dispatch any baseline, ablation, or full physics-guided strategy under an identical budget."""
+    """Dispatch any baseline, ablation, physics-guided, or full skill-guided strategy under an identical budget."""
     if method == "random":
         return run_random_search(
             spec,
@@ -512,12 +517,27 @@ def run_strategy(
             stop_on_nominal_signoff=stop_on_nominal_signoff,
             run_post_signoff_sensitivity=run_post_signoff_sensitivity,
         )
-    if method in ("physics_guided", "ablation_no_physics", "ablation_no_memory"):
+    if method in (
+        "skill_guided",
+        "physics_guided",
+        "ablation_no_physics",
+        "ablation_no_memory",
+        "ablation_no_stability",
+        "ablation_no_bandgap",
+        "ablation_no_matching",
+        "ablation_no_secant",
+    ):
         opt = PhysicsGuidedOptimizer(
             spec,
             ledger,
             use_physics_diagnostics=(method != "ablation_no_physics"),
             use_ledger_memory=(method != "ablation_no_memory"),
+            use_stability_skill=(method not in ("ablation_no_physics", "ablation_no_stability")),
+            use_bandgap_skill=(method not in ("ablation_no_physics", "ablation_no_bandgap")),
+            use_matching_skill=(method not in ("ablation_no_physics", "ablation_no_matching")),
+            use_secant_sensitivity=(method not in ("ablation_no_physics", "ablation_no_secant")),
+            use_gm_id_init=(method == "skill_guided"),
+            fom_polish_steps=(2 if method == "skill_guided" else 0),
             stop_on_nominal_signoff=stop_on_nominal_signoff,
             run_post_signoff_sensitivity=run_post_signoff_sensitivity,
             seed=seed,

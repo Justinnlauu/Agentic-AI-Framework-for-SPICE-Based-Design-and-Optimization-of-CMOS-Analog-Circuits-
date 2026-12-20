@@ -5,13 +5,30 @@ This Final Year Project (FYP) is a closed-loop AI framework for automated CMOS a
 
 ## Current Project Status
 - **Working:**
-  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `report`, `signoff`, `baseline`, `campaign`, `analyze-campaign`, `backannotate`).
-  - Curated 3-tier nominal benchmark suite (`benchmarks/tier1/`–`tier3/`, 8 circuits total) with tunable dimension $D$, textbook reference baselines ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$), explicit nominal constraints, and lint-clean `.scs` decks.
+  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `report`, `signoff`, `baseline`, `campaign`, `analyze-campaign`, `synthesize-init`, `eval-skills`, `benchmark-scorecard`, `backannotate`).
+  - **11 Modular CMOS Analog Skills (`skills/analog-*`)** — including 5 newly added executable domain skills (`analog-gm-id-design`, `analog-stability-compensation`, `analog-bandgap-reference`, `analog-noise-matching`, `analog-campaign-benchmark`) backed by first-principles Python engines (`gm_id.py`, `stability.py`, `bandgap.py`, `noise_mismatch.py`) and audited via `analog-agent eval-skills` (**96.8 / 100** mean overall quality score; **99.4 / 100** contract score; 0 broken links).
+  - Curated 3-tier nominal benchmark suite (`benchmarks/tier1/`–`tier3/`, 8 circuits total, $D \in [4, 12]$) with textbook reference baselines ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$), explicit nominal constraints, compact offline physics models (`analog_agent/circuits/physics_models.py`), and lint-clean `.scs` decks.
   - Hands-free EDA/SPICE bridge: live PDK CDF discovery, grid snapping, deterministic Spectre deck rendering + batch execution, parallel sensitivity probing, CDF back-annotation, and `TopologySchematicBuilder`.
-  - Universal PSF ASCII analyzer (`DC OP`, `DC sweep`, `AC/STB`, `transient/eye`, `noise`, SVS, Total Active Gate Area $\sum W \cdot L$, Min Saturation Margin in mV, structured failure diagnostics, Pareto conflict detector, and $g_m/I_D$ physics guidance).
-  - Upgraded 17-field telemetry ledger (`iterations.jsonl`), duplicate-proposal memory, nominal spec signoff + $\pm 5\%$ sizing sensitivity check, physics-guided optimizer, head-to-head baselines/ablations (random, Bayesian GP-EI, naive zero-shot LLM), multi-trial campaign runner, and statistical Markdown/LaTeX/plot report generator (`analog_agent/analysis/report.py`).
+  - Universal PSF ASCII analyzer (`DC OP`, `DC sweep`, `AC/STB` including `ac_gain_margin_db` & `ac_f_peak_hz`, `transient/eye`, `noise`, SVS, Total Active Gate Area $\sum W \cdot L$, Min Saturation Margin in mV, Pelgrom mismatch & thermal noise estimator, structured failure diagnostics, Pareto conflict detector, and $g_m/I_D$ physics guidance).
+  - Upgraded O(1)-cached 17-field telemetry ledger (`iterations.jsonl`), duplicate-proposal & oscillation guard, nominal spec signoff + $\pm 5\%$ sizing sensitivity check, skill- and physics-guided optimizer with online secant sensitivity, head-to-head baselines/ablations (`skill_guided`, `physics_guided`, `bayesian`, `random`, `naive_llm`, and 6 ablations), multi-trial campaign runner (`--evaluator physics|spectre`), and publication statistical reporting (`AnalogBenchScore`, Cliff's $\delta$, ERT speedup, AUC-SVS, per-tier/per-circuit matrices, Markdown/LaTeX/plots).
 - **Next Up (Live Hardware Campaigns):**
-  - Execute live Cadence/Spectre multi-trial campaigns across `benchmarks/tier1/`–`tier3/` on target PDK hardware and feed ledgers into `analog-agent analyze-campaign` for final thesis figures (see [FYP_DEV_PLAN.md](FYP_DEV_PLAN.md)).
+  - Execute live Cadence/Spectre multi-trial campaigns (`--evaluator spectre`) across `benchmarks/tier1/`–`tier3/` on target PDK hardware and feed ledgers into `analog-agent analyze-campaign` for final thesis figures (see [FYP_DEV_PLAN.md](FYP_DEV_PLAN.md)).
+
+## Quantifiable Benchmark Outcomes (Offline Compact-Physics Suite)
+
+Reproducible results across all **8 Tier 1–3 circuits** (`10` trials/circuit × `7` strategies = **560 trials**, budget = `25` evals, shared initial jitter = `±55%`; full tables in [benchmarks/RESULTS.md](benchmarks/RESULTS.md) and skill audit in [benchmarks/SKILL_EVALUATION.md](benchmarks/SKILL_EVALUATION.md)):
+
+| Strategy | `AnalogBenchScore` (/100) | Pass Rate (95% Wilson CI) | ERT (Evals) | Speedup vs. Ref | FoM / Ref | Area / Ref | ±5% Retention | Dir. Acc. |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`physics_guided`** | **96.5** | **100.0%** [95.4%, 100.0%] | **2.9** | — | **1.62×** | **0.96×** | 91.9% | **100.0%** |
+| `skill_guided` *(gm/Id + polish)* | **92.8** | **100.0%** [95.4%, 100.0%] | 3.7 | 0.79× | 1.17× | 1.28× | **93.1%** | **100.0%** |
+| `ablation_no_memory` | 93.8 | 95.0% [87.8%, 98.0%] | 3.7 | 1.28× slower | 1.62× | 0.95× | 92.8% | 100.0% |
+| `ablation_no_physics` | 64.9 | 66.2% [55.4%, 75.7%] | 19.7 | 6.70× slower | 1.55× | 1.05× | 91.5% | 66.7% |
+| `naive_llm` | 60.9 | 63.7% [52.8%, 73.4%] | 19.7 | 6.70× slower | 1.54× | 1.40× | 96.1% | 50.0% |
+| `bayesian` (GP-EI) | 59.6 | 65.0% [54.1%, 74.5%] | 21.1 | 7.19× slower | 1.57× | 1.58× | 95.2% | 50.0% |
+| `random` | 48.0 | 42.5% [32.3%, 53.4%] | 37.6 | 12.81× slower | 1.82× | 1.14× | 97.1% | 50.0% |
+
+> **Offline vs. Live Hardware Note:** The table above is verified on offline compact-physics models (`--evaluator physics`) for fast, deterministic algorithmic & skill benchmarking. Electrical equivalence on commercial foundry PDKs requires running the identical CLI with `--evaluator spectre` on live Cadence hardware.
 
 ## Repository Map
 ```text
@@ -29,17 +46,23 @@ This Final Year Project (FYP) is a closed-loop AI framework for automated CMOS a
 │   │   └── topology_builder.py            # Vertical-hierarchy Virtuoso schematic SKILL builder
 │   ├── analysis/
 │   │   ├── metrics.py                     # Universal PSF extractors, SVS, health, Pareto & gm/Id guidance
-│   │   └── report.py                      # Statistical analysis, Markdown/LaTeX tables & plots
+│   │   ├── gm_id.py                       # First-principles gm/Id initial-point synthesis engine
+│   │   ├── stability.py                   # Feedback stability, Miller Rz/Cc, cascode & TIA peaking advisor
+│   │   ├── bandgap.py                     # Sub-1V Banba BGR analytical trim & TC/PSRR advisor
+│   │   ├── noise_mismatch.py              # Pelgrom mismatch, thermal/1f noise & area-FoM analyzer
+│   │   ├── report.py                      # AnalogBenchScore, Cliff's delta, Markdown/LaTeX tables & plots
+│   │   └── skill_eval.py                  # Automated skill contract audit & paired A/B circuit evaluator
 │   ├── optimizer/
-│   │   ├── ledger.py                      # 17-field telemetry JSONL, memory guard, rollback, HISTORY.md
+│   │   ├── ledger.py                      # O(1)-cached 17-field telemetry JSONL, memory guard & rollback
 │   │   ├── signoff.py                     # Nominal signoff, ±5% width sensitivity & HTML dashboard
-│   │   ├── physics_agent.py               # Physics-guided closed-loop optimizer with ablation toggles
-│   │   ├── baselines.py                   # Random, Bayesian GP-EI, naive zero-shot LLM & ablations
+│   │   ├── physics_agent.py               # Skill- & physics-guided optimizer with secant sensitivity
+│   │   ├── baselines.py                   # Random, Bayesian GP-EI, naive zero-shot LLM & 6 ablations
 │   │   └── campaign.py                    # Multi-trial campaign runner across Tiers 1–3 & dim D
 │   └── circuits/
-│       └── current_mirror.py              # Tier-1 reference circuit (2T & Cascode Mirror)
-├── benchmarks/                            # Versioned Tier 1–3 circuit specs & clean .scs TBs
-├── skills/                                # Modular AI agent playbooks (`analog-*` + bridge refs)
+│       ├── current_mirror.py              # Tier-1 reference circuit (2T & Cascode Mirror)
+│       └── physics_models.py              # Compact offline physics models across all 8 Tier 1–3 circuits
+├── benchmarks/                            # Versioned Tier 1–3 circuit specs, .scs TBs & RESULTS/SKILL_EVALUATION.md
+├── skills/                                # 11 modular `analog-*` agent skills + bridge refs
 ├── tests/                                 # Offline FYP unit tests (pytest)
 ├── src/virtuoso_bridge/                   # Vendored Cadence Virtuoso / Spectre transport backend
 └── optimization/                          # Gitignored live Spectre workspaces & raw PSF runs
@@ -55,6 +78,10 @@ uv run --extra dev pytest
 
 # 3. Verify the CLI entrypoint
 uv run analog-agent --help
+
+# 4. Run the offline 8-circuit quantitative scorecard & skill quality evaluation
+uv run analog-agent benchmark-scorecard optimization/scorecard_offline --n-trials 10 --max-evals 25 --jitter 0.55
+uv run analog-agent eval-skills --output-dir optimization/skill_eval --n-trials 5 --max-evals 25
 ```
 
 ## Agent Context Protocol

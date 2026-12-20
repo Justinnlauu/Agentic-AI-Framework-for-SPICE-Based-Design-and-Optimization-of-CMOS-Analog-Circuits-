@@ -30,7 +30,9 @@ All extractors support differential signals via `"SIG_P-SIG_N"` (e.g., `signal: 
 | `ac_bw_3db_hz` | `ac.ac` | `f_eval_hz`, `from_peak` | Log-interpolated $-3.01\text{ dB}$ cutoff frequency. |
 | `ac_ugbw_hz` | `ac.ac`, `stb.stb` | `f_eval_hz` | Log-interpolated $0\text{ dB}$ unity-gain crossover frequency. |
 | `ac_phase_margin_deg` | `ac.ac`, `stb.stb` | `f_eval_hz` | Unwrapped phase margin at `ugbw_hz` (automatically normalized across $0^\circ$ and $\pm 180^\circ$ DC conventions). |
+| `ac_gain_margin_db` | `ac.ac`, `stb.stb` | `f_eval_hz` | Gain margin ($-\text{mag}_{\text{dB}}$) at the $-180^\circ$ phase crossover frequency. |
 | `ac_peaking_db` | `ac.ac` | `f_eval_hz` | Maximum gain overshoot above low-frequency/midband gain ($\ge 0\text{ dB}$). |
+| `ac_f_peak_hz` | `ac.ac` | `f_eval_hz` | Frequency of maximum passband gain magnitude (resonance/peaking frequency). |
 | `ac_group_delay_ripple_s` | `ac.ac` | `f_min_hz`, `f_max_hz` | Peak-to-peak variation of $\tau_g(f) = -\frac{1}{2\pi}\frac{d\phi}{df}$ over `[f_min_hz, f_max_hz]`. |
 | `dc_scalar` | `dcOp.dc` | `abs: true\|false` | Node voltage or branch current scalar from DC OP. |
 | `dc_power_w` | `dcOp.dc` | `vdd_v`, `supply_branch` | $V_{DD} \cdot |I(\text{supply\_branch})|$ (defaults to `spec.vdd_v` and `"V_VDD:p"`). |

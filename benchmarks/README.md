@@ -27,4 +27,15 @@ Every benchmark directory under `benchmarks/<tier>/<circuit>/` follows the exact
 - `reference_baseline`: textbook/hand-calculated reference sizing (`fom_ref`, `area_ref_um2`, `params`, `metrics`, `notes`)
 - `constraints`: explicit nominal constraints (DC gain, UGBW, phase margin, power ceiling, output swing, minimum saturation margin, etc.)
 
+## Reproducible Quantitative Reports
+
+- **[RESULTS.md](RESULTS.md)**: Full 8-circuit, 10-trial offline compact-physics benchmark scorecard (`AnalogBenchScore` / 100, Efficiency/Cost, Physical Health & Pelgrom Manufacturability, Trajectory Reasoning, Cliff's $\delta$ / Mann-Whitney / Fisher significance, Per-Tier & Per-Circuit matrices). Reproduce via:
+  ```bash
+  analog-agent benchmark-scorecard optimization/scorecard_offline --n-trials 10 --max-evals 25 --jitter 0.55 --markdown-out benchmarks/RESULTS.md
+  ```
+- **[SKILL_EVALUATION.md](SKILL_EVALUATION.md)**: Automated contract quality audit & paired A/B test-circuit impact evaluation across all 11 `skills/analog-*` skills. Reproduce via:
+  ```bash
+  analog-agent eval-skills --output-dir optimization/skill_eval --n-trials 5 --max-evals 25 --markdown-out benchmarks/SKILL_EVALUATION.md
+  ```
+
 > **Rule:** Never commit raw Spectre outputs (`.raw`, `.psf`, `.log`, `.out`, waveforms, plots) or proprietary PDK model files here. Live optimization runs belong in gitignored `optimization/`.

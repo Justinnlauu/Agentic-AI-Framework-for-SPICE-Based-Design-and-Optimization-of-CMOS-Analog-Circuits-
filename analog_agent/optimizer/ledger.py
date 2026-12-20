@@ -66,8 +66,23 @@ class ProjectLedger:
         self.runs_dir = self.root / "runs"
         self.raw_dir = self.root / "raw"
         self.signoff_dir = self.root / "signoff"
+        self._dirs_ready = False
+        self._records_cache: list[IterationRecord] | None = None
+        self._ledger_sig: tuple[int, int] | None = None
+        self._best_cache: IterationRecord | None = None
+        self._spec_cache: DesignSpec | None = None
+        self._spec_sig: tuple[int, int] | None = None
+
+    def _file_sig(self, path: Path) -> tuple[int, int] | None:
+        try:
+            st = path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
 
     def ensure_dirs(self) -> None:
+        if self._dirs_ready and self.root.is_dir():
+            return
         for d in (
             self.root,
             self.runs_dir,
@@ -77,6 +92,7 @@ class ProjectLedger:
             self.root / "netlist" / "runs",
         ):
             d.mkdir(parents=True, exist_ok=True)
+        self._dirs_ready = True
 
     def save_spec(self, spec: DesignSpec) -> Path:
         self.ensure_dirs()
@@ -84,24 +100,45 @@ class ProjectLedger:
             yaml.safe_dump(spec.model_dump(mode="json"), sort_keys=False),
             encoding="utf-8",
         )
+        self._spec_cache = spec
+        self._spec_sig = self._file_sig(self.spec_path)
         return self.spec_path
 
     def load_spec(self) -> DesignSpec:
+        sig = self._file_sig(self.spec_path)
+        if self._spec_cache is not None and sig is not None and sig == self._spec_sig:
+            return self._spec_cache
         raw = yaml.safe_load(self.spec_path.read_text(encoding="utf-8"))
-        return DesignSpec.model_validate(raw)
+        spec = DesignSpec.model_validate(raw)
+        self._spec_cache = spec
+        self._spec_sig = sig
+        return spec
 
     def load_records(self) -> list[IterationRecord]:
-        if not self.ledger_path.is_file():
+        sig = self._file_sig(self.ledger_path)
+        if sig is None:
+            self._records_cache = []
+            self._ledger_sig = None
+            self._best_cache = None
             return []
+        if self._records_cache is not None and sig == self._ledger_sig:
+            return list(self._records_cache)
         records: list[IterationRecord] = []
         for line in self.ledger_path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if not line:
                 continue
             records.append(IterationRecord.model_validate_json(line))
-        return records
+        self._records_cache = records
+        self._ledger_sig = sig
+        valid = [r for r in records if r.sim_ok and r.digest is not None]
+        self._best_cache = min(valid, key=self._rank_key) if valid else None
+        return list(records)
 
     def next_iter_id(self) -> int:
+        sig = self._file_sig(self.ledger_path)
+        if self._records_cache is not None and sig == self._ledger_sig:
+            return (self._records_cache[-1].iter_id + 1) if self._records_cache else 1
         records = self.load_records()
         return (records[-1].iter_id + 1) if records else 1
 
@@ -137,11 +174,17 @@ class ProjectLedger:
         )
 
     def get_best_record(self) -> IterationRecord | None:
+        sig = self._file_sig(self.ledger_path)
+        if sig is None:
+            return None
+        if self._records_cache is not None and sig == self._ledger_sig:
+            return self._best_cache
         records = self.load_records()
         valid = [r for r in records if r.sim_ok and r.digest is not None]
         if not valid:
             return None
-        return min(valid, key=self._rank_key)
+        self._best_cache = min(valid, key=self._rank_key)
+        return self._best_cache
 
     def get_record(self, iter_id: int) -> IterationRecord:
         for r in self.load_records():
@@ -169,6 +212,15 @@ class ProjectLedger:
         with self.ledger_path.open("a", encoding="utf-8") as fh:
             fh.write(record.model_dump_json() + "\n")
             fh.flush()
+
+        # Keep in-memory cache coherent in O(1)
+        if self._records_cache is not None:
+            self._records_cache.append(record)
+        else:
+            self._records_cache = [record]
+        if record.is_best:
+            self._best_cache = record
+        self._ledger_sig = self._file_sig(self.ledger_path)
 
         # Also save a standalone JSON copy inside runs/iter_NNN/record.json
         rec_dir = self.iter_dir(record.iter_id)

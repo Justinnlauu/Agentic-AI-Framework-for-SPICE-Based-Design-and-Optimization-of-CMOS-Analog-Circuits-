@@ -34,5 +34,5 @@ analog-agent verify optimization/<project> --mode ax
 
 All three gates must pass before entering the sizing loop:
 - **Gate 2A (Structural)**: `schCheck` reports `0` errors on the Virtuoso schematic, and `check_spectre_netlist.py` reports `0` structural errors on every configured `--mode dut` and `--mode tb` file.
-- **Gate 2B (Role-Aware DC OP Smoke Gate)**: `sim_ok == true`, `dcOpInfo.info` parses cleanly, and `digest.transistors` confirms expected devices are present (checking active devices for bias continuity while allowing standby clamps/switches declared with `expected_region: cutoff` in `device_roles`).
+- **Gate 2B (Role-Aware DC OP Smoke Gate)**: `sim_ok == true`, `dcOpInfo.info` parses cleanly, and `digest.transistors` confirms expected devices are present (checking active devices for bias continuity and $\min(|V_{DS}| - |V_{DS,\text{sat}}|) \ge 50\text{ mV}$ saturation headroom while allowing standby clamps/switches declared with `expected_region: cutoff` in `device_roles`).
 - **Gate 2C (Testbench Integrity)**: Stimulus polarity, AC/STB loop probe orientation, load impedance, and `save=selected` signals match every `metric_extractors` entry in `spec.yaml`.

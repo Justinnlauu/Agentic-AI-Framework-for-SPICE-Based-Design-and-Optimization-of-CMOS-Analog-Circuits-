@@ -327,6 +327,37 @@ def _eval_netlist_geom_expr(expr: str, env: Mapping[str, float]) -> float | None
     return eval_metric_expr(normalized, env)
 
 
+_DUT_GEOM_CACHE: dict[tuple[str, int], tuple[dict[str, float], list[tuple[str, dict[str, str]]]]] = {}
+
+
+def _parse_dut_mos_geometry(dut_path: Path) -> tuple[dict[str, float], list[tuple[str, dict[str, str]]]]:
+    """Parse and cache default parameters and MOS W/L/m expressions from a DUT .scs file."""
+    key = (str(dut_path.resolve()), dut_path.stat().st_mtime_ns)
+    cached = _DUT_GEOM_CACHE.get(key)
+    if cached is not None:
+        return dict(cached[0]), cached[1]
+    dut_env: dict[str, float] = {}
+    mos_lines: list[tuple[str, dict[str, str]]] = []
+    for raw_line in dut_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.split("//", 1)[0].strip()
+        if not line:
+            continue
+        pm = _SUBCKT_PARAM_RE.match(line)
+        if pm:
+            for k, v in _KV_RE.findall(pm.group(1)):
+                val = _eval_netlist_geom_expr(v, dut_env)
+                if val is not None:
+                    dut_env[k] = val
+            continue
+        mm = _MOS_INST_RE.match(line)
+        if mm:
+            inst_name = mm.group(1)
+            kvs = dict(_KV_RE.findall(mm.group(2)))
+            mos_lines.append((inst_name, kvs))
+    _DUT_GEOM_CACHE[key] = (dict(dut_env), mos_lines)
+    return dut_env, mos_lines
+
+
 def compute_total_gate_area_um2(
     transistors: Sequence[TransistorOP],
     spec: DesignSpec,
@@ -353,24 +384,7 @@ def compute_total_gate_area_um2(
     if project_dir is not None and spec.dut_netlist:
         dut_path = Path(project_dir) / spec.dut_netlist
         if dut_path.is_file():
-            dut_env: dict[str, float] = {}
-            mos_lines: list[tuple[str, dict[str, str]]] = []
-            for raw_line in dut_path.read_text(encoding="utf-8", errors="replace").splitlines():
-                line = raw_line.split("//", 1)[0].strip()
-                if not line:
-                    continue
-                pm = _SUBCKT_PARAM_RE.match(line)
-                if pm:
-                    for k, v in _KV_RE.findall(pm.group(1)):
-                        val = _eval_netlist_geom_expr(v, dut_env)
-                        if val is not None:
-                            dut_env[k] = val
-                    continue
-                mm = _MOS_INST_RE.match(line)
-                if mm:
-                    inst_name = mm.group(1)
-                    kvs = dict(_KV_RE.findall(mm.group(2)))
-                    mos_lines.append((inst_name, kvs))
+            dut_env, mos_lines = _parse_dut_mos_geometry(dut_path)
             dut_env.update(env)
             total_um2 = 0.0
             found_any = False
@@ -914,10 +928,28 @@ def _run_one_extractor(
         if kind == "ac_peaking_db":
             return max(0.0, max(mag_db[ref_idx:]) - mag_db[ref_idx])
 
+        if kind == "ac_f_peak_hz":
+            sub_mag = mag_db[ref_idx:]
+            if not sub_mag:
+                return None
+            rel_i = max(range(len(sub_mag)), key=lambda i: sub_mag[i])
+            return freqs[ref_idx + rel_i]
+
         if kind == "ac_bw_3db_hz":
             target_db = mag_db[ref_idx] - 3.0102999566
             crossed = _interp_log_freq_crossing(freqs, mag_db, target_db, start_idx=ref_idx)
             return crossed[0] if crossed is not None else None
+
+        if kind == "ac_gain_margin_db":
+            # Gain margin = -mag_db at the frequency where phase drops 180 deg below DC branch
+            dc_branch = round(phase_deg[ref_idx] / 180.0) * 180.0
+            rel_phase = [p - dc_branch for p in phase_deg]
+            crossed = _interp_log_freq_crossing(freqs, rel_phase, -180.0, start_idx=ref_idx)
+            if crossed is None:
+                return None
+            _f_pi, idx, frac = crossed
+            mag_at_pi = mag_db[idx - 1] + frac * (mag_db[idx] - mag_db[idx - 1])
+            return -mag_at_pi
 
         if kind in ("ac_ugbw_hz", "ac_phase_margin_deg"):
             crossed = _interp_log_freq_crossing(freqs, mag_db, 0.0, start_idx=ref_idx)
@@ -1339,11 +1371,11 @@ def generate_physics_guidance(
                 "nulling resistor Rz (~1/gm2) to cancel RHP zero, or increase stage-2 gm2 to push non-dominant pole."
             )
         elif cat == "power_ceiling":
-            knobs = _match_params_by_role(spec, ("v_bn", "v_bp", "w_tail", "w_out", "w_bsink", "w_pmir"))
+            knobs = _match_params_by_role(spec, ("v_bn", "w_tail", "w_out", "w_bsink", "w_load", "w_pmir", "v_bp"))
             direction = -1
             rule = (
                 f"{m.metric} exceeds ceiling ({m.actual} vs {m.target}): reduce tail/output bias current "
-                "or narrow high-current stage widths while maintaining saturation margin."
+                "(lower NMOS Vbn or raise PMOS Vbp) or narrow high-current stage widths while maintaining saturation margin."
             )
         elif cat in ("output_swing", "compliance_voltage"):
             knobs = _match_params_by_role(spec, ("w_unit", "l_mir", "w_out", "w_in", "v_bp", "v_bn"))
@@ -1353,11 +1385,27 @@ def generate_physics_guidance(
                 "Vov/Vdsat headroom, lengthen L to reduce finite-ro slope, and center quiescent Vout near VDD/2."
             )
         elif cat == "ratio_error":
-            knobs = _match_params_by_role(spec, ("l_mir", "nf_out", "nf_ref", "w_unit"))
+            knobs = _match_params_by_role(spec, ("nf_out", "nf_ref", "l_mir", "w_unit"))
             direction = +1
             rule = (
-                f"{m.metric} above target ({m.actual} vs {m.target}): lengthen L to suppress channel-length "
-                "modulation (lambda) and align nf_out/nf_ref to target_ratio."
+                f"{m.metric} above target ({m.actual} vs {m.target}): align integer nf_out/nf_ref to target_ratio "
+                "first, then lengthen L to suppress channel-length modulation (lambda)."
+            )
+        elif m.metric == "v_ref_err_mv":
+            knobs = _match_params_by_role(spec, ("r_out", "r_ptat", "r_ctat"))
+            v_ref_act = digest.metrics.get("v_ref_v")
+            v_ref_tgt = float(spec.v_out_nom_v or 0.60)
+            direction = +1 if (v_ref_act is not None and v_ref_act < v_ref_tgt) else -1
+            rule = (
+                f"v_ref_err_mv above target ({m.actual} mV vs {m.target} mV; Vref={v_ref_act}): "
+                "trim R_out linearly (R_out * Vref_tgt / Vref_act) to lock Vref without disturbing TC."
+            )
+        elif m.metric == "peaking_db":
+            knobs = _match_params_by_role(spec, ("l_pk", "r_fb", "w_n_core"))
+            direction = -1
+            rule = (
+                f"peaking_db exceeds limit ({m.actual} dB vs {m.target} dB): decrease peaking inductor L_pk "
+                "to damp RLC Q-factor and suppress passband ringing."
             )
         else:
             r_knobs = _match_params_by_role(spec, ("r_", "l_pk", "c_"))
@@ -1368,6 +1416,23 @@ def generate_physics_guidance(
                 "in the constraint-improving direction."
             )
 
+        # Build per-knob signed directions (respecting PMOS Vbp inverse polarity & inverse L/Cc effects)
+        knob_directions: dict[str, int] = {}
+        for k in knobs or [p.name for p in spec.parameters[:2]]:
+            kl = k.lower()
+            kdir = direction
+            if cat == "power_ceiling" and (kl.startswith("v_bp") or kl.startswith("r_")):
+                kdir = +1  # Higher PMOS gate bias Vbp or larger bias resistor lowers current/power
+            elif cat == "ugbw" and (kl.startswith("l_") and kl != "l_pk" or kl == "c_c"):
+                kdir = -1  # Shorter L or smaller Cc increases UGBW/BW
+            elif cat == "output_swing" and kl == "v_bp":
+                vout_act = digest.metrics.get("v_out_dc_v")
+                if vout_act is not None:
+                    kdir = +1 if vout_act > 0.5 * spec.vdd_v else -1
+            elif m.metric == "peaking_db" and kl == "r_fb":
+                kdir = +1
+            knob_directions[k] = kdir
+
         recommendations.append(
             {
                 "priority": 2,
@@ -1375,6 +1440,7 @@ def generate_physics_guidance(
                 "category": cat,
                 "suggested_knobs": knobs or [p.name for p in spec.parameters[:2]],
                 "direction": direction,
+                "knob_directions": knob_directions,
                 "physics_rule": rule,
             }
         )

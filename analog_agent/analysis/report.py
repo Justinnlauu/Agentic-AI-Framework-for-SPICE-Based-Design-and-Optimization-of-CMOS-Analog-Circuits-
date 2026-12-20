@@ -22,6 +22,7 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 
+from analog_agent.analysis.noise_mismatch import analyze_noise_and_matching
 from analog_agent.optimizer.ledger import ProjectLedger
 from analog_agent.schemas import DesignSpec, IterationRecord
 
@@ -178,6 +179,112 @@ def pareto_hypervolume_2d(
     return hv
 
 
+def cliffs_delta(sample_a: Sequence[float], sample_b: Sequence[float]) -> tuple[float | None, str]:
+    """Compute exact non-parametric Cliff's Delta effect size ``(delta, magnitude)``.
+
+    Negative delta means ``sample_a`` tends to be smaller than ``sample_b`` (e.g., fewer evals).
+    Magnitude uses Romano et al. (2006) thresholds: <0.147 negligible, <0.33 small, <0.474 medium, else large.
+    """
+    a = [float(v) for v in sample_a if math.isfinite(float(v))]
+    b = [float(v) for v in sample_b if math.isfinite(float(v))]
+    if not a or not b:
+        return None, "n/a"
+    gt = 0
+    lt = 0
+    for x in a:
+        for y in b:
+            if x > y:
+                gt += 1
+            elif x < y:
+                lt += 1
+    delta = (gt - lt) / float(len(a) * len(b))
+    ad = abs(delta)
+    if ad < 0.147:
+        mag = "negligible"
+    elif ad < 0.33:
+        mag = "small"
+    elif ad < 0.474:
+        mag = "medium"
+    else:
+        mag = "large"
+    return delta, mag
+
+
+def normalized_auc_svs(svs_curve: Sequence[float], *, budget: int | None = None) -> float | None:
+    """Compute budget-normalized Area Under Best-So-Far SVS Curve (lower is faster convergence).
+
+    Pads converged curves with 0.0 (or last SVS) out to *budget* so early-stopping trials are fairly credited.
+    """
+    if not svs_curve:
+        return None
+    horizon = max(len(svs_curve), int(budget)) if budget else len(svs_curve)
+    padded = [min(float(v), 10.0) for v in svs_curve]
+    last_val = padded[-1]
+    if len(padded) < horizon:
+        padded.extend([last_val] * (horizon - len(padded)))
+    return sum(padded[:horizon]) / float(horizon)
+
+
+def compute_analog_bench_score(
+    summary: Mapping[str, Any],
+    *,
+    max_budget: int = 30,
+) -> dict[str, float]:
+    """Compute transparent 0–100 composite ``AnalogBenchScore`` across 5 quantitative pillars.
+
+    Weights:
+    - Convergence Reliability (30 pts): nominal pass rate
+    - Sample Efficiency (20 pts): ERT efficiency relative to evaluation budget
+    - Design Quality vs. Reference (20 pts): normalized FoM quality (12) + area compactness (8)
+    - Physical Health & Robustness (15 pts): saturation margin headroom (8) + ±5% retention (7)
+    - Trajectory Reasoning Quality (15 pts): directional accuracy (7) + recovery (4) + non-oscillation (4)
+    """
+    pass_rate = float(summary.get("pass_rate") or 0.0)
+    conv_pts = 30.0 * min(1.0, max(0.0, pass_rate))
+
+    ert = summary.get("ert")
+    budget_f = float(max(max_budget, 2))
+    if ert is None or not math.isfinite(float(ert)):
+        eff_pts = 0.0
+    else:
+        eff_ratio = max(0.0, 1.0 - (min(float(ert), budget_f) - 1.0) / max(budget_f - 1.0, 1.0))
+        eff_pts = 20.0 * eff_ratio
+
+    fom_q = (summary.get("fom_quality_ratio") or {}).get("median")
+    area_r = (summary.get("area_ratio_to_ref") or {}).get("median")
+    fom_pts = 12.0 * min(1.0, max(0.0, float(fom_q) / 1.25)) if (fom_q is not None and fom_q > 0) else 0.0
+    area_pts = (
+        8.0 * min(1.0, max(0.0, (1.0 / max(float(area_r), 0.25)) / 1.25))
+        if (area_r is not None and area_r > 0)
+        else 0.0
+    )
+    qual_pts = (fom_pts + area_pts) * (0.25 + 0.75 * pass_rate)
+
+    vds_mv = (summary.get("min_vds_margin_mv") or {}).get("median")
+    ret = summary.get("sizing_sensitivity_retention_rate")
+    vds_pts = 8.0 * min(1.0, max(0.0, float(vds_mv) / 50.0)) if vds_mv is not None else 0.0
+    ret_pts = 7.0 * min(1.0, max(0.0, float(ret))) if ret is not None else 0.0
+    health_pts = vds_pts + ret_pts
+
+    dir_acc = summary.get("directional_step_accuracy_pct")
+    rec_pct = summary.get("self_correction_recovery_pct")
+    osc_pct = summary.get("redundant_oscillation_rate_pct")
+    dir_pts = 7.0 * min(1.0, max(0.0, float(dir_acc) / 100.0)) if dir_acc is not None else 3.5
+    rec_pts = 4.0 * min(1.0, max(0.0, float(rec_pct) / 100.0)) if rec_pct is not None else 2.0
+    osc_pts = 4.0 * min(1.0, max(0.0, 1.0 - float(osc_pct or 0.0) / 100.0))
+    reason_pts = dir_pts + rec_pts + osc_pts
+
+    total = round(conv_pts + eff_pts + qual_pts + health_pts + reason_pts, 2)
+    return {
+        "total_score": total,
+        "convergence_pts": round(conv_pts, 2),
+        "efficiency_pts": round(eff_pts, 2),
+        "design_quality_pts": round(qual_pts, 2),
+        "physical_health_pts": round(health_pts, 2),
+        "reasoning_pts": round(reason_pts, 2),
+    }
+
+
 # ---------------------------------------------------------------------------
 # 2. Per-Trial Trajectory, Health & Efficiency Extraction
 # ---------------------------------------------------------------------------
@@ -210,6 +317,12 @@ class TrialMetrics:
     self_correction_recovery_pct: float | None
     redundant_oscillation_rate_pct: float
     svs_curve: list[float] = field(default_factory=list)
+    best_svs: float | None = None
+    auc_svs: float | None = None
+    pelgrom_sigma_vth_mv: float | None = None
+    est_3sigma_offset_mv: float | None = None
+    est_thermal_noise_nv_rthz: float | None = None
+    fom_per_area: float | None = None
 
 
 def _params_close(p1: Mapping[str, float], p2: Mapping[str, float], rel_tol: float = 1e-4) -> bool:
@@ -389,6 +502,13 @@ def extract_trial_metrics(
         cur_best_svs = min(cur_best_svs, val)
         svs_curve.append(cur_best_svs)
 
+    nm_info = (
+        analyze_noise_and_matching(loaded_spec, best_opt.params, best_opt.digest)
+        if best_opt is not None
+        else {}
+    )
+    best_svs_val = float(best_opt.svs) if (best_opt is not None and best_opt.svs is not None) else None
+
     return TrialMetrics(
         circuit=loaded_spec.project_name,
         tier=loaded_spec.tier or "tier1",
@@ -415,6 +535,12 @@ def extract_trial_metrics(
         self_correction_recovery_pct=traj["self_correction_recovery_pct"],
         redundant_oscillation_rate_pct=float(traj["redundant_oscillation_rate_pct"] or 0.0),
         svs_curve=svs_curve,
+        best_svs=best_svs_val,
+        auc_svs=normalized_auc_svs(svs_curve),
+        pelgrom_sigma_vth_mv=nm_info.get("pelgrom_sigma_vth_mv"),
+        est_3sigma_offset_mv=nm_info.get("est_3sigma_offset_mv"),
+        est_thermal_noise_nv_rthz=nm_info.get("est_thermal_noise_nv_rthz"),
+        fom_per_area=nm_info.get("fom_per_area"),
     )
 
 
@@ -423,14 +549,19 @@ def extract_trial_metrics(
 # ---------------------------------------------------------------------------
 
 
-def aggregate_method_summary(trials: Sequence[TrialMetrics]) -> dict[str, Any]:
-    """Compute all Efficiency/Cost, Physical Health, Multi-Objective, and Trajectory summaries."""
+def aggregate_method_summary(
+    trials: Sequence[TrialMetrics],
+    *,
+    max_budget: int | None = None,
+) -> dict[str, Any]:
+    """Compute all Efficiency/Cost, Physical Health, Manufacturability, Multi-Objective, and Trajectory summaries."""
     n = len(trials)
     n_pass = sum(1 for t in trials if t.converged)
     pass_rate = (n_pass / n) if n > 0 else 0.0
     ci_lo, ci_hi = wilson_ci(n_pass, n)
 
     evals_list = [t.evals_used for t in trials]
+    budget_est = max_budget or (max(evals_list) if evals_list else 30)
     ert = expected_running_time(evals_list, [t.converged for t in trials])
 
     tot_llm = sum(t.t_llm_s for t in trials)
@@ -455,14 +586,21 @@ def aggregate_method_summary(trials: Sequence[TrialMetrics]) -> dict[str, Any]:
     rec_vals = [t.self_correction_recovery_pct for t in trials if t.self_correction_recovery_pct is not None]
     osc_vals = [t.redundant_oscillation_rate_pct for t in trials]
     slope_vals = [t.prompt_token_slope for t in trials if t.prompt_token_slope is not None]
+    auc_vals = [
+        normalized_auc_svs(t.svs_curve, budget=budget_est)
+        for t in trials
+        if t.svs_curve
+    ]
 
-    return {
+    summary: dict[str, Any] = {
         "n_trials": n,
         "n_passed": n_pass,
         "pass_rate": pass_rate,
         "wilson_ci_95": [ci_lo, ci_hi],
         "ert": ert if math.isfinite(ert) else None,
         "iterations": median_iqr([float(x) for x in evals_list]),
+        "best_svs": median_iqr([t.best_svs for t in trials if t.best_svs is not None]),
+        "auc_svs": median_iqr([v for v in auc_vals if v is not None]),
         "runtime_s": median_iqr([t.total_runtime_s for t in trials]),
         "tokens": median_iqr([float(t.total_tokens) for t in trials]),
         "cost_usd": median_iqr([t.est_cost_usd for t in trials]),
@@ -473,12 +611,18 @@ def aggregate_method_summary(trials: Sequence[TrialMetrics]) -> dict[str, Any]:
         "min_vds_margin_mv": median_iqr([t.best_min_vds_margin_mv for t in trials if t.best_min_vds_margin_mv is not None]),
         "sizing_sensitivity_retention_rate": (sum(ret_vals) / len(ret_vals)) if ret_vals else None,
         "fom_ratio_to_ref": median_iqr([t.fom_ratio_to_ref for t in trials if t.fom_ratio_to_ref is not None]),
+        "fom_quality_ratio": median_iqr([t.fom_quality_ratio for t in trials if t.fom_quality_ratio is not None]),
         "area_ratio_to_ref": median_iqr([t.area_ratio_to_ref for t in trials if t.area_ratio_to_ref is not None]),
+        "pelgrom_offset_3sigma_mv": median_iqr([t.est_3sigma_offset_mv for t in trials if t.est_3sigma_offset_mv is not None]),
+        "thermal_noise_nv_rthz": median_iqr([t.est_thermal_noise_nv_rthz for t in trials if t.est_thermal_noise_nv_rthz is not None]),
+        "fom_per_area": median_iqr([t.fom_per_area for t in trials if t.fom_per_area is not None]),
         "pareto_hypervolume": hv,
         "directional_step_accuracy_pct": median_iqr(dir_vals)["median"],
         "self_correction_recovery_pct": median_iqr(rec_vals)["median"],
         "redundant_oscillation_rate_pct": median_iqr(osc_vals)["median"],
     }
+    summary["analog_bench_score"] = compute_analog_bench_score(summary, max_budget=budget_est)
+    return summary
 
 
 def compute_campaign_report(
@@ -486,12 +630,42 @@ def compute_campaign_report(
     *,
     reference_method: str = "physics_guided",
 ) -> dict[str, Any]:
-    """Build full multi-method statistical report, pairwise p-values, and D-scaling curve."""
+    """Build full multi-method statistical report, pairwise effect sizes/p-values, per-circuit/tier tables, and D-scaling."""
     methods = sorted({t.method for t in trials})
-    by_method: dict[str, list[TrialMetrics]] = {m: [t for t in trials if t.method == m] for m in methods}
-    method_summaries = {m: aggregate_method_summary(ts) for m, ts in by_method.items()}
+    circuits = sorted({t.circuit for t in trials})
+    tiers = sorted({t.tier for t in trials})
+    max_budget = max((t.evals_used for t in trials), default=30)
 
-    # Pairwise significance vs. reference_method
+    by_method: dict[str, list[TrialMetrics]] = {m: [t for t in trials if t.method == m] for m in methods}
+    method_summaries = {m: aggregate_method_summary(ts, max_budget=max_budget) for m, ts in by_method.items()}
+
+    # Per-circuit quantitative breakdown
+    per_circuit: dict[str, dict[str, Any]] = {}
+    for c in circuits:
+        c_trials = [t for t in trials if t.circuit == c]
+        tier_c = c_trials[0].tier if c_trials else "tier1"
+        dim_c = c_trials[0].tunable_dim_D if c_trials else 0
+        per_circuit[c] = {
+            "tier": tier_c,
+            "tunable_dim_D": dim_c,
+            "methods": {
+                m: aggregate_method_summary([t for t in c_trials if t.method == m], max_budget=max_budget)
+                for m in methods
+                if any(t.method == m for t in c_trials)
+            },
+        }
+
+    # Per-tier quantitative breakdown
+    per_tier: dict[str, dict[str, Any]] = {}
+    for tier in tiers:
+        t_trials = [t for t in trials if t.tier == tier]
+        per_tier[tier] = {
+            m: aggregate_method_summary([t for t in t_trials if t.method == m], max_budget=max_budget)
+            for m in methods
+            if any(t.method == m for t in t_trials)
+        }
+
+    # Pairwise significance, effect sizes (Cliff's Delta), ERT speedup & circuit Win/Tie/Loss vs reference_method
     pairwise: list[dict[str, Any]] = []
     if reference_method in by_method:
         ref_trials = by_method[reference_method]
@@ -499,18 +673,49 @@ def compute_campaign_report(
         ref_fail = len(ref_trials) - ref_pass
         ref_evals = [float(t.evals_used) for t in ref_trials]
         ref_costs = [t.est_cost_usd for t in ref_trials]
+        ref_ert = method_summaries[reference_method]["ert"]
         for other in methods:
             if other == reference_method:
                 continue
             oth_trials = by_method[other]
             oth_pass = sum(1 for t in oth_trials if t.converged)
             oth_fail = len(oth_trials) - oth_pass
+            oth_evals = [float(t.evals_used) for t in oth_trials]
+            oth_ert = method_summaries[other]["ert"]
+            c_delta, c_mag = cliffs_delta(ref_evals, oth_evals)
+            ert_speedup = (
+                (oth_ert / ref_ert)
+                if (ref_ert is not None and ref_ert > 0 and oth_ert is not None and math.isfinite(oth_ert))
+                else None
+            )
+            wins, ties, losses = 0, 0, 0
+            for c in circuits:
+                cm = per_circuit[c]["methods"]
+                if reference_method in cm and other in cm:
+                    sa, sb = cm[reference_method], cm[other]
+                    pa, pb = sa["pass_rate"], sb["pass_rate"]
+                    ea = sa["iterations"]["median"] or 1e9
+                    eb = sb["iterations"]["median"] or 1e9
+                    if pa > pb + 1e-9 or (abs(pa - pb) <= 1e-9 and ea < eb - 1e-9):
+                        wins += 1
+                    elif pb > pa + 1e-9 or (abs(pa - pb) <= 1e-9 and eb < ea - 1e-9):
+                        losses += 1
+                    else:
+                        ties += 1
             pairwise.append(
                 {
                     "method_a": reference_method,
                     "method_b": other,
+                    "pass_rate_delta_pp": round(
+                        (method_summaries[reference_method]["pass_rate"] - method_summaries[other]["pass_rate"]) * 100.0,
+                        2,
+                    ),
+                    "ert_speedup_ratio": round(ert_speedup, 2) if ert_speedup is not None else None,
+                    "cliffs_delta_evals": round(c_delta, 3) if c_delta is not None else None,
+                    "cliffs_delta_magnitude": c_mag,
+                    "win_tie_loss": f"{wins}/{ties}/{losses}",
                     "fisher_exact_pass_p": fishers_exact_pvalue(ref_pass, ref_fail, oth_pass, oth_fail),
-                    "mann_whitney_evals_p": mann_whitney_u_pvalue(ref_evals, [float(t.evals_used) for t in oth_trials]),
+                    "mann_whitney_evals_p": mann_whitney_u_pvalue(ref_evals, oth_evals),
                     "mann_whitney_cost_p": mann_whitney_u_pvalue(ref_costs, [t.est_cost_usd for t in oth_trials]),
                 }
             )
@@ -538,7 +743,11 @@ def compute_campaign_report(
 
     return {
         "methods": methods,
+        "circuits": circuits,
+        "tiers": tiers,
         "method_summaries": method_summaries,
+        "per_tier_summary": per_tier,
+        "per_circuit_summary": per_circuit,
         "pairwise_significance": pairwise,
         "dimensionality_scaling": dim_scaling,
     }
@@ -580,40 +789,73 @@ def _fmt_med_iqr(stats: Mapping[str, float | None], fmt: str = ".2f") -> str:
     return f"{med:{fmt}} ({iqr:{fmt}})"
 
 
-def render_markdown_tables(report: Mapping[str, Any]) -> str:
-    """Export Efficiency/Cost, Physical Health, Trajectory, Significance, and D-Scaling Markdown tables."""
+def render_markdown_tables(
+    report: Mapping[str, Any],
+    *,
+    header_note: str | None = None,
+) -> str:
+    """Export Executive Scorecard, Efficiency/Cost, Physical Health, Trajectory, Significance, and Per-Tier/Circuit tables."""
     summaries: Mapping[str, dict[str, Any]] = report["method_summaries"]
     lines: list[str] = ["# Analog-Agent Statistical Evaluation Report", ""]
+    if header_note:
+        lines.extend([header_note.strip(), ""])
+
+    # Table 0: Executive Composite Scorecard (AnalogBenchScore 0-100)
+    lines.extend([
+        "## 0. Executive Quantitative Scorecard (`AnalogBenchScore` / 100)",
+        "| Method | Total (/100) | Convergence (/30) | Efficiency (/20) | Quality vs Ref (/20) | Physical Health (/15) | Reasoning (/15) |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ])
+    ranked_methods = sorted(
+        summaries.keys(),
+        key=lambda m: (summaries[m].get("analog_bench_score") or {}).get("total_score", 0.0),
+        reverse=True,
+    )
+    for m in ranked_methods:
+        sc = summaries[m].get("analog_bench_score") or {}
+        lines.append(
+            f"| **{m}** | **{_fmt_num(sc.get('total_score'), '.1f')}** | "
+            f"{_fmt_num(sc.get('convergence_pts'), '.1f')} | {_fmt_num(sc.get('efficiency_pts'), '.1f')} | "
+            f"{_fmt_num(sc.get('design_quality_pts'), '.1f')} | {_fmt_num(sc.get('physical_health_pts'), '.1f')} | "
+            f"{_fmt_num(sc.get('reasoning_pts'), '.1f')} |"
+        )
 
     # Table 1: Efficiency & Cost
     lines.extend([
+        "",
         "## 1. Efficiency & Cost",
-        "| Method | Pass Rate (95% Wilson CI) | ERT | Iter Med (IQR) | Runtime s Med (IQR) | Tokens Med (IQR) | Cost $ Med (IQR) | Latency Share (LLM/Spec/Br) | Prompt Slope |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Method | Pass Rate (95% Wilson CI) | ERT | Iter Med (IQR) | AUC-SVS Med | Runtime s Med (IQR) | Tokens Med (IQR) | Cost $ Med (IQR) | Latency Share (LLM/Spec/Br) | Prompt Slope |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ])
-    for m, s in summaries.items():
+    for m in ranked_methods:
+        s = summaries[m]
         lo, hi = s["wilson_ci_95"]
         pr = f"{s['pass_rate']*100:.1f}% [{lo*100:.1f}%, {hi*100:.1f}%]"
         ls = s["latency_share"]
         lshare = f"{ls['llm']*100:.0f}%/{ls['spectre']*100:.0f}%/{ls['bridge']*100:.0f}%"
+        auc_med = (s.get("auc_svs") or {}).get("median")
         lines.append(
             f"| {m} | {pr} | {_fmt_num(s['ert'], '.1f')} | {_fmt_med_iqr(s['iterations'], '.1f')} | "
-            f"{_fmt_med_iqr(s['runtime_s'], '.3f')} | {_fmt_med_iqr(s['tokens'], '.0f')} | "
+            f"{_fmt_num(auc_med, '.3f')} | {_fmt_med_iqr(s['runtime_s'], '.3f')} | {_fmt_med_iqr(s['tokens'], '.0f')} | "
             f"{_fmt_med_iqr(s['cost_usd'], '.4f')} | {lshare} | {_fmt_num(s['prompt_token_growth_slope'], '.1f')} |"
         )
 
-    # Table 2: Physical Health & Multi-Objective Scaling
+    # Table 2: Physical Health, Manufacturability & Multi-Objective Scaling
     lines.extend([
         "",
-        "## 2. Physical Circuit Health & Multi-Objective Scaling",
-        "| Method | Gate Area um^2 Med (IQR) | Min Vds Margin mV Med (IQR) | ±5% Retention | FoM_AI/FoM_ref Med (IQR) | Area_AI/Area_ref Med (IQR) | Pareto HV |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "## 2. Physical Circuit Health, Manufacturability & Multi-Objective Scaling",
+        "| Method | Gate Area um^2 Med (IQR) | Min Vds Margin mV Med (IQR) | ±5% Retention | Pelgrom 3σ Offset (mV) | Thermal Noise (nV/rtHz) | FoM_AI/FoM_ref Med (IQR) | Area_AI/Area_ref Med (IQR) | Pareto HV |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ])
-    for m, s in summaries.items():
+    for m in ranked_methods:
+        s = summaries[m]
         ret = f"{s['sizing_sensitivity_retention_rate']*100:.1f}%" if s["sizing_sensitivity_retention_rate"] is not None else "-"
+        off_med = (s.get("pelgrom_offset_3sigma_mv") or {}).get("median")
+        vn_med = (s.get("thermal_noise_nv_rthz") or {}).get("median")
         lines.append(
             f"| {m} | {_fmt_med_iqr(s['gate_area_um2'], '.2f')} | {_fmt_med_iqr(s['min_vds_margin_mv'], '.1f')} | "
-            f"{ret} | {_fmt_med_iqr(s['fom_ratio_to_ref'], '.2f')} | {_fmt_med_iqr(s['area_ratio_to_ref'], '.2f')} | "
+            f"{ret} | {_fmt_num(off_med, '.2f')} | {_fmt_num(vn_med, '.1f')} | "
+            f"{_fmt_med_iqr(s['fom_ratio_to_ref'], '.2f')} | {_fmt_med_iqr(s['area_ratio_to_ref'], '.2f')} | "
             f"{_fmt_num(s['pareto_hypervolume'], '.3f')} |"
         )
 
@@ -624,29 +866,78 @@ def render_markdown_tables(report: Mapping[str, Any]) -> str:
         "| Method | Directional Step Accuracy (%) | Self-Correction Recovery (%) | Redundant / Oscillation Rate (%) |",
         "|---|---:|---:|---:|",
     ])
-    for m, s in summaries.items():
+    for m in ranked_methods:
+        s = summaries[m]
         lines.append(
             f"| {m} | {_fmt_num(s['directional_step_accuracy_pct'], '.1f', '%')} | "
             f"{_fmt_num(s['self_correction_recovery_pct'], '.1f', '%')} | "
             f"{_fmt_num(s['redundant_oscillation_rate_pct'], '.1f', '%')} |"
         )
 
-    # Table 4: Statistical Significance
+    # Table 4: Statistical Significance & Effect Sizes
     pairwise = report.get("pairwise_significance") or []
     if pairwise:
         lines.extend([
             "",
-            "## 4. Statistical Significance Tests",
-            "| Comparison | Fisher's Exact p (Pass Rate) | Mann-Whitney U p (Evals) | Mann-Whitney U p (Cost) |",
-            "|---|---:|---:|---:|",
+            "## 4. Statistical Significance Tests & Effect Sizes",
+            "| Comparison | Δ Pass (pp) | ERT Speedup | Circuit W/T/L | Cliff's δ (Evals) | Fisher's Exact p (Pass) | Mann-Whitney U p (Evals) | Mann-Whitney U p (Cost) |",
+            "|---|---:|---:|:---:|---:|---:|---:|---:|",
         ])
         for row in pairwise:
+            sp_s = f"{row['ert_speedup_ratio']:.2f}x" if row.get("ert_speedup_ratio") is not None else "-"
+            cd = row.get("cliffs_delta_evals")
+            cd_s = f"{cd:+.2f} ({row.get('cliffs_delta_magnitude', '')})" if cd is not None else "-"
+            dp = row.get("pass_rate_delta_pp")
+            dp_s = f"{dp:+.1f}" if dp is not None else "-"
             lines.append(
-                f"| {row['method_a']} vs. {row['method_b']} | "
-                f"{_fmt_num(row['fisher_exact_pass_p'], '.4f')} | "
+                f"| {row['method_a']} vs. {row['method_b']} | {dp_s} | {sp_s} | {row.get('win_tie_loss', '-')} | "
+                f"{cd_s} | {_fmt_num(row['fisher_exact_pass_p'], '.4f')} | "
                 f"{_fmt_num(row['mann_whitney_evals_p'], '.4f')} | "
                 f"{_fmt_num(row['mann_whitney_cost_p'], '.4f')} |"
             )
+
+    # Table 5: Per-Tier Breakdown
+    per_tier = report.get("per_tier_summary") or {}
+    if per_tier:
+        lines.extend([
+            "",
+            "## 5. Per-Tier Complexity Breakdown (Pass Rate / ERT / AnalogBenchScore)",
+            "| Tier | " + " | ".join(ranked_methods) + " |",
+            "|---|" + "|".join("---:" for _ in ranked_methods) + "|",
+        ])
+        for tier in sorted(per_tier.keys()):
+            cells: list[str] = []
+            for m in ranked_methods:
+                ms = per_tier[tier].get(m)
+                if not ms:
+                    cells.append("-")
+                else:
+                    ert_s = _fmt_num(ms["ert"], ".1f")
+                    sc_s = _fmt_num((ms.get("analog_bench_score") or {}).get("total_score"), ".1f")
+                    cells.append(f"{ms['pass_rate']*100:.0f}% / {ert_s} / {sc_s}")
+            lines.append(f"| `{tier}` | " + " | ".join(cells) + " |")
+
+    # Table 6: Per-Circuit Quantitative Matrix
+    per_circuit = report.get("per_circuit_summary") or {}
+    if per_circuit:
+        lines.extend([
+            "",
+            "## 6. Per-Circuit Quantitative Matrix (Pass Rate / Med Evals / Best SVS)",
+            "| Circuit | Tier | D | " + " | ".join(ranked_methods) + " |",
+            "|---|---:|---:|" + "|".join("---:" for _ in ranked_methods) + "|",
+        ])
+        for cname in sorted(per_circuit.keys()):
+            cinfo = per_circuit[cname]
+            cells = []
+            for m in ranked_methods:
+                ms = cinfo["methods"].get(m)
+                if not ms:
+                    cells.append("-")
+                else:
+                    med_i = _fmt_num(ms["iterations"]["median"], ".1f")
+                    bsvs = _fmt_num((ms.get("best_svs") or {}).get("median"), ".3f")
+                    cells.append(f"{ms['pass_rate']*100:.0f}% / {med_i} / {bsvs}")
+            lines.append(f"| `{cname}` | {cinfo['tier']} | {cinfo['tunable_dim_D']} | " + " | ".join(cells) + " |")
 
     return "\n".join(lines) + "\n"
 
@@ -860,6 +1151,34 @@ def export_plots(
         fig.savefig(p_par)
         plt.close(fig)
         generated["pareto_frontier"] = p_par
+
+        # 5. Per-Circuit AnalogBenchScore Comparison
+        per_c = report.get("per_circuit_summary") or {}
+        if per_c:
+            c_names = sorted(per_c.keys())
+            fig, ax = plt.subplots(figsize=(8.0, 4.2), dpi=180)
+            n_m = max(1, len(methods))
+            width = 0.8 / n_m
+            base_x = list(range(len(c_names)))
+            for idx_m, m in enumerate(methods):
+                vals = [
+                    ((per_c[c]["methods"].get(m) or {}).get("analog_bench_score") or {}).get("total_score", 0.0)
+                    for c in c_names
+                ]
+                offs = [x - 0.4 + (idx_m + 0.5) * width for x in base_x]
+                ax.bar(offs, vals, width=width, label=m)
+            ax.set_xticks(base_x)
+            ax.set_xticklabels(c_names, rotation=25, ha="right", fontsize=8)
+            ax.set_ylim(0, 105)
+            ax.set_ylabel("AnalogBenchScore (/100)")
+            ax.set_title("Per-Circuit Quantitative Performance (AnalogBenchScore)")
+            ax.grid(True, axis="y", alpha=0.3)
+            ax.legend(fontsize=7, ncol=2)
+            p_pc = out_dir / "per_circuit_scorecard.png"
+            fig.tight_layout()
+            fig.savefig(p_pc)
+            plt.close(fig)
+            generated["per_circuit_scorecard"] = p_pc
     except ImportError:
         generated["convergence_curves"] = _write_svg_line_chart(
             out_dir / "convergence_curves.svg",
@@ -875,6 +1194,19 @@ def export_plots(
             "Median Simulations",
             dim_series,
         )
+        score_series = {
+            m: [(float(i + 1), float(((report["per_circuit_summary"][c]["methods"].get(m) or {}).get("analog_bench_score") or {}).get("total_score", 0.0)))
+                for i, c in enumerate(sorted((report.get("per_circuit_summary") or {}).keys()))]
+            for m in methods
+        }
+        if any(score_series.values()):
+            generated["per_circuit_scorecard"] = _write_svg_line_chart(
+                out_dir / "per_circuit_scorecard.svg",
+                "Per-Circuit AnalogBenchScore (/100)",
+                "Circuit Index",
+                "AnalogBenchScore",
+                score_series,
+            )
 
     return generated
 
@@ -884,6 +1216,7 @@ def generate_full_report(
     output_dir: str | Path,
     *,
     reference_method: str = "physics_guided",
+    header_note: str | None = None,
 ) -> dict[str, Any]:
     """Compute statistical report and export JSON, Markdown, LaTeX, and plots into *output_dir*."""
     out_dir = Path(output_dir)
@@ -895,7 +1228,7 @@ def generate_full_report(
     tex_path = out_dir / "summary.tex"
 
     json_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    md_path.write_text(render_markdown_tables(report), encoding="utf-8")
+    md_path.write_text(render_markdown_tables(report, header_note=header_note), encoding="utf-8")
     tex_path.write_text(render_latex_tables(report), encoding="utf-8")
     plots = export_plots(trials, report, out_dir / "plots")
 
