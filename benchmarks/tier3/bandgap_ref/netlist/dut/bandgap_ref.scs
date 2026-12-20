@@ -2,9 +2,9 @@
 // MOS terminal order: D G S B (drain gate source bulk/body)
 subckt bandgap_ref (vref vbn vdd vss)
 parameters w_amp_in=8u w_amp_ld=8u w_pmir=10u l_mir=400n r_ptat=10k r_ctat=80k r_out=40k
-    // Error amplifier forcing V(n_x) = V(n_y)
-    MN_A1 (n_am n_x n_tail vss) nch w=w_amp_in l=250n nf=4 m=1
-    MN_A2 (n_gp n_y n_tail vss) nch w=w_amp_in l=250n nf=4 m=1
+    // Error amplifier forcing V(n_x) = V(n_y) with negative feedback dominating on higher-Z PTAT leg n_y
+    MN_A1 (n_am n_y n_tail vss) nch w=w_amp_in l=250n nf=4 m=1
+    MN_A2 (n_gp n_x n_tail vss) nch w=w_amp_in l=250n nf=4 m=1
     MP_A1 (n_am n_am vdd vdd) pch w=w_amp_ld l=250n nf=4 m=1
     MP_A2 (n_gp n_am vdd vdd) pch w=w_amp_ld l=250n nf=4 m=1
     MN_TAIL (n_tail vbn vss vss) nch w=8u l=250n nf=4 m=1

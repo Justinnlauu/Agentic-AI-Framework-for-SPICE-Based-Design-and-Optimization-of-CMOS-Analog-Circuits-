@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import shutil
 from pathlib import Path
@@ -50,6 +51,20 @@ def _jitter_start_params(
     return snap_params(raw, spec.parameters)
 
 
+def _safe_rmtree(path: Path) -> None:
+    """Remove a trial directory safely, handling Windows MAX_PATH (260-char) nested raw dirs."""
+    if not path.exists():
+        return
+    try:
+        shutil.rmtree(path)
+    except OSError:
+        if os.name == "nt":
+            ext_path = f"\\\\?\\{path.resolve()}"
+            shutil.rmtree(ext_path, ignore_errors=True)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def run_multi_trial_campaign(
     benchmark_dirs: Sequence[str | Path],
     output_dir: str | Path,
@@ -87,7 +102,7 @@ def run_multi_trial_campaign(
             for t_idx in range(n_trials):
                 trial_dir = out_root / circuit_key / method / f"trial_{t_idx + 1:02d}"
                 if trial_dir.exists():
-                    shutil.rmtree(trial_dir)
+                    _safe_rmtree(trial_dir)
                 ledger = ProjectLedger(trial_dir)
                 eval_fn = evaluator_factory(spec, bench_dir, trial_dir)
                 seed = base_seed + t_idx * 31

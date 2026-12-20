@@ -260,97 +260,153 @@ def build_current_mirror_schematic(
     *,
     replace: bool = False,
 ) -> dict[str, Any]:
-    """Create a 2T or cascode current mirror schematic in Virtuoso with PDK CDF callbacks."""
+    """Create a topology-faithful 2T or cascode current mirror schematic in Virtuoso with PDK CDF callbacks."""
+    import tempfile
+
+    from analog_agent.bridge.topology_builder import TopologySchematicBuilder
     from virtuoso_bridge.virtuoso.ops import q
-    from virtuoso_bridge.virtuoso.schematic.ops import (
-        schematic_create_inst_by_master_name,
-        schematic_create_pin,
-    )
-    from virtuoso_bridge.virtuoso.schematic.params import set_instance_params
 
     dev = _select_device(pdk_profile, spec.polarity)
     snapped = snap_params(params, spec.parameters)
-    rail = "VSS" if spec.polarity == "nmos" else "VDD"
+    is_nmos = spec.polarity == "nmos"
+    rail = "VSS" if is_nmos else "VDD"
+    run_pas_init = "fingerWidth" in dev.editable_cdf or "pasUpdateParamList" in dev.readonly_cdf
 
-    editor = client.schematic.create(lib, cell)
     if not replace:
-        editor.add(
-            f'when(ddGetObj({q(lib)} {q(cell)} "schematic") '
-            'error("Schematic view exists; pass replace=True to overwrite"))'
-        )
+        chk_exists = client.execute_skill(f'ddGetObj({q(lib)} {q(cell)} "schematic") != nil')
+        if chk_exists.ok and str(chk_exists.output).strip().lower() == "t":
+            raise RuntimeError(
+                f"Schematic {lib}/{cell} already exists; pass replace=True with explicit authorization to overwrite."
+            )
 
-    with editor:
-        # Mirror base pair (symmetric R0 / MY)
-        editor.add(
-            schematic_create_inst_by_master_name(
-                dev.lib, dev.cell, dev.view, "M_REF", 0.0, 0.0, "R0"
-            )
-        )
-        editor.add(
-            schematic_create_inst_by_master_name(
-                dev.lib, dev.cell, dev.view, "M_OUT", 3.0, 0.0, "MY"
-            )
-        )
+    tb = TopologySchematicBuilder(lib, cell)
+    x_ref, x_out = 1.5, 3.5
+    if is_nmos:
+        tb.y_vss = 0.0
+        y_rail = 0.0
+        y_base = 1.25
+        y_cas = 2.5
+        y_top = 3.5 if spec.circuit_type == "current_mirror_cascode" else 2.25
+    else:
+        tb.y_vdd = 4.0 if spec.circuit_type == "current_mirror_cascode" else 3.0
+        y_rail = tb.y_vdd
+        y_base = y_rail - 1.25
+        y_cas = y_rail - 2.5
+        y_top = 0.5
 
-        if spec.circuit_type == "current_mirror_2t":
-            editor.add_net_label_to_transistor(
-                "M_REF", drain_net="IREF", gate_net="IREF", source_net=rail, body_net=rail
-            )
-            editor.add_net_label_to_transistor(
-                "M_OUT", drain_net="IOUT", gate_net="IREF", source_net=rail, body_net=rail
-            )
-            pins = [
-                ("IREF", "input", -1.5, 0.5),
-                ("IOUT", "output", 4.5, 0.5),
-                (rail, "inputOutput", -1.5, -0.75),
-            ]
-        else:
-            # Cascode pair stacked above base pair
-            editor.add(
-                schematic_create_inst_by_master_name(
-                    dev.lib, dev.cell, dev.view, "M_CAS_REF", 0.0, 2.0, "R0"
-                )
-            )
-            editor.add(
-                schematic_create_inst_by_master_name(
-                    dev.lib, dev.cell, dev.view, "M_CAS_OUT", 3.0, 2.0, "MY"
-                )
-            )
-            editor.add_net_label_to_transistor(
-                "M_REF", drain_net="N_REF_MID", gate_net="IREF", source_net=rail, body_net=rail
-            )
-            editor.add_net_label_to_transistor(
-                "M_OUT", drain_net="N_OUT_MID", gate_net="IREF", source_net=rail, body_net=rail
-            )
-            editor.add_net_label_to_transistor(
-                "M_CAS_REF", drain_net="IREF", gate_net="VB_CAS", source_net="N_REF_MID", body_net=rail
-            )
-            editor.add_net_label_to_transistor(
-                "M_CAS_OUT", drain_net="IOUT", gate_net="VB_CAS", source_net="N_OUT_MID", body_net=rail
-            )
-            pins = [
-                ("IREF", "input", -1.5, 2.5),
-                ("IOUT", "output", 4.5, 2.5),
-                ("VB_CAS", "input", -1.5, 1.5),
-                (rail, "inputOutput", -1.5, -0.75),
-            ]
+    # Exact-span supply rail with zero overhang
+    tb.add_pin(rail, "inputOutput", 0.5, y_rail, connect_to=(x_ref, y_rail))
+    tb.add_wire([(x_ref, y_rail), (x_out, y_rail)], net=rail)
 
-        for pin_name, direction, px, py in pins:
-            editor.add(schematic_create_pin(pin_name, px, py, "R0", direction=direction))
-
-    # Open window so set_instance_params() refreshes real PDK CDF callbacks on every transistor
-    client.open_window(lib, cell, view="schematic")
     applied: dict[str, dict[str, str]] = {}
-    inst_names = ["M_REF", "M_OUT"]
-    if spec.circuit_type == "current_mirror_cascode":
-        inst_names.extend(["M_CAS_REF", "M_CAS_OUT"])
+    cdf_ref = _instance_cdf_values("M_REF", spec, snapped, dev)
+    cdf_out = _instance_cdf_values("M_OUT", spec, snapped, dev)
+    applied["M_REF"] = cdf_ref
+    applied["M_OUT"] = cdf_out
 
-    for inst_name in inst_names:
-        cdf_vals = _instance_cdf_values(inst_name, spec, snapped, dev)
-        if cdf_vals:
-            applied[inst_name] = set_instance_params(
-                client, inst_name, param_filters=None, **cdf_vals
-            )
+    # Inward-facing mirror symmetry: M_REF gate faces right ("MY"), M_OUT gate faces left ("R0")
+    m_ref = tb.add_mos(
+        dev.lib,
+        dev.cell,
+        "M_REF",
+        x_ref,
+        y_base,
+        polarity=spec.polarity,
+        gate_side="R",
+        drain="IREF" if spec.circuit_type == "current_mirror_2t" else "N_REF_MID",
+        gate="IREF",
+        source=rail,
+        bulk=rail,
+        params=cdf_ref,
+        run_pas_init=run_pas_init,
+        wire_source_to_y=y_rail,
+        bulk_tie_to_source=True,
+    )
+    m_out = tb.add_mos(
+        dev.lib,
+        dev.cell,
+        "M_OUT",
+        x_out,
+        y_base,
+        polarity=spec.polarity,
+        gate_side="L",
+        drain="IOUT" if spec.circuit_type == "current_mirror_2t" else "N_OUT_MID",
+        gate="IREF",
+        source=rail,
+        bulk=rail,
+        params=cdf_out,
+        run_pas_init=run_pas_init,
+        wire_source_to_y=y_rail,
+        bulk_tie_to_source=True,
+    )
+
+    # Real horizontal shared mirror gate wire
+    tb.add_wire_terms(m_ref, "G", m_out, "G", mode="hv", net="IREF")
+
+    if spec.circuit_type == "current_mirror_2t":
+        # Clean diode strap on M_REF (D -> G) and top I/O pins
+        tb.add_wire_terms(m_ref, "D", m_ref, "G", mode="hv", net="IREF")
+        tb.add_pin("IREF", "input", 0.5, y_top, connect_to=(x_ref, y_top))
+        tb.add_wire_term_to_pt(m_ref, "D", (x_ref, y_top), mode="vh", net="IREF")
+        tb.add_pin("IOUT", "output", 4.5, y_top, connect_to=(x_out, y_top))
+        tb.add_wire_term_to_pt(m_out, "D", (x_out, y_top), mode="vh", net="IOUT")
+    else:
+        cdf_cref = _instance_cdf_values("M_CAS_REF", spec, snapped, dev)
+        cdf_cout = _instance_cdf_values("M_CAS_OUT", spec, snapped, dev)
+        applied["M_CAS_REF"] = cdf_cref
+        applied["M_CAS_OUT"] = cdf_cout
+
+        m_cref = tb.add_mos(
+            dev.lib,
+            dev.cell,
+            "M_CAS_REF",
+            x_ref,
+            y_cas,
+            polarity=spec.polarity,
+            gate_side="R",
+            drain="IREF",
+            gate="VB_CAS",
+            source="N_REF_MID",
+            bulk=rail,
+            params=cdf_cref,
+            run_pas_init=run_pas_init,
+            bulk_tie_to_source=False,
+        )
+        m_cout = tb.add_mos(
+            dev.lib,
+            dev.cell,
+            "M_CAS_OUT",
+            x_out,
+            y_cas,
+            polarity=spec.polarity,
+            gate_side="L",
+            drain="IOUT",
+            gate="VB_CAS",
+            source="N_OUT_MID",
+            bulk=rail,
+            params=cdf_cout,
+            run_pas_init=run_pas_init,
+            bulk_tie_to_source=False,
+        )
+        tb.add_wire_terms(m_ref, "D", m_cref, "S", mode="vh", net="N_REF_MID")
+        tb.add_wire_terms(m_out, "D", m_cout, "S", mode="vh", net="N_OUT_MID")
+        tb.add_wire_terms(m_cref, "G", m_cout, "G", mode="hv", net="VB_CAS")
+        tb.add_pin("VB_CAS", "input", 0.5, y_cas, stub_len=0.375)
+        # Diode feedback from M_CAS_REF.D to mirror gate bus IREF via left corridor
+        tb.add_pin("IREF", "input", 0.5, y_top, connect_to=(x_ref, y_top))
+        tb.add_wire_term_to_pt(m_cref, "D", (x_ref, y_top), mode="vh", net="IREF")
+        tb.add_wire([(x_ref, y_top), (x_ref + 0.75, y_top), (x_ref + 0.75, y_base)], net="IREF")
+        tb.add_pin("IOUT", "output", 4.5, y_top, connect_to=(x_out, y_top))
+        tb.add_wire_term_to_pt(m_cout, "D", (x_out, y_top), mode="vh", net="IOUT")
+
+    skill_code = tb.emit_skill()
+    with tempfile.NamedTemporaryFile("w", suffix=".il", delete=False, encoding="utf-8") as fh:
+        fh.write(skill_code)
+        tmp_il = Path(fh.name)
+    try:
+        il_res = client.load_il(str(tmp_il))
+    finally:
+        tmp_il.unlink(missing_ok=True)
 
     check_report = client.schematic.check_and_save(lib, cell)
     return {
@@ -358,7 +414,8 @@ def build_current_mirror_schematic(
         "cell": cell,
         "circuit_type": spec.circuit_type,
         "applied_cdf": applied,
-        "check_ok": bool(check_report.ok),
+        "load_ok": bool(il_res.ok),
+        "check_ok": bool(check_report.ok) and bool(il_res.ok),
         "check_status": str(check_report.status),
         "errors": check_report.check_error_count,
         "warnings": check_report.check_warning_count,
@@ -538,66 +595,19 @@ def _find_first_file(raw_dir: Path, candidates: tuple[str, ...]) -> Path | None:
     return None
 
 
-def _lookup_op_scalar(op_data: Mapping[str, Any], inst_variants: tuple[str, ...], field: str) -> float | None:
-    """Look up a flattened MOS OP struct value (e.g. 'I_MIRROR.M_REF:gm') safely."""
-    for inst in inst_variants:
-        for key in (f"{inst}:{field}", f"{inst}.{field}"):
-            if key in op_data:
-                val = op_data[key]
-                if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
-                    return float(val)
-    return None
-
-
 def _extract_transistor_op(op_data: Mapping[str, Any], inst_name: str) -> TransistorOP:
-    variants = (f"I_MIRROR.{inst_name}", inst_name)
-    region_f = _lookup_op_scalar(op_data, variants, "region")
-    region = int(round(region_f)) if region_f is not None else None
-    region_name = MOS_REGION_NAMES.get(region, "unknown") if region is not None else "unknown"
+    """Extract a single transistor operating point, supporting subcircuit-wrapped PDK macro-models."""
+    from analog_agent.analysis.metrics import extract_all_transistor_ops
+    from analog_agent.schemas import DeviceRoleSpec
 
-    id_a = _lookup_op_scalar(op_data, variants, "ids")
-    if id_a is None:
-        id_a = _lookup_op_scalar(op_data, variants, "id")
-    vgs_v = _lookup_op_scalar(op_data, variants, "vgs")
-    vth_v = _lookup_op_scalar(op_data, variants, "vth")
-    vds_v = _lookup_op_scalar(op_data, variants, "vds")
-    vdsat_v = _lookup_op_scalar(op_data, variants, "vdsat")
-    gm_s = _lookup_op_scalar(op_data, variants, "gm")
-    gds_s = _lookup_op_scalar(op_data, variants, "gds")
-    cgg_f = _lookup_op_scalar(op_data, variants, "cgg")
-    if cgg_f is None:
-        cgg_f = _lookup_op_scalar(op_data, variants, "cggbo")
-
-    vov_v = (abs(vgs_v) - abs(vth_v)) if (vgs_v is not None and vth_v is not None) else None
-    sat_margin_v = (abs(vds_v) - abs(vdsat_v)) if (vds_v is not None and vdsat_v is not None) else None
-    gm_over_id = (
-        abs(gm_s) / abs(id_a)
-        if (gm_s is not None and id_a is not None and abs(id_a) > 1e-18)
-        else None
+    ops, _, _ = extract_all_transistor_ops(
+        op_data,
+        [DeviceRoleSpec(inst=inst_name, expected_region="saturation", min_sat_margin_v=0.05)],
     )
-    intrinsic_gain = (
-        abs(gm_s) / abs(gds_s)
-        if (gm_s is not None and gds_s is not None and abs(gds_s) > 1e-18)
-        else None
-    )
-
-    return TransistorOP(
-        inst=inst_name,
-        region=region,
-        region_name=region_name,
-        id_a=id_a,
-        vgs_v=vgs_v,
-        vth_v=vth_v,
-        vov_v=vov_v,
-        vds_v=vds_v,
-        vdsat_v=vdsat_v,
-        sat_margin_v=sat_margin_v,
-        gm_s=gm_s,
-        gds_s=gds_s,
-        gm_over_id=gm_over_id,
-        intrinsic_gain=intrinsic_gain,
-        cgg_f=cgg_f,
-    )
+    for t in ops:
+        if t.inst == inst_name:
+            return t
+    return TransistorOP(inst=inst_name)
 
 
 def _evaluate_constraints(
@@ -714,24 +724,21 @@ def analyze_current_mirror(
     if op_info_file:
         op_data.update(read_psf_ascii(op_info_file))
 
+    from analog_agent.analysis.metrics import extract_all_transistor_ops
+    from analog_agent.schemas import DeviceRoleSpec
+
     inst_names = ["M_REF", "M_OUT"]
     if spec.circuit_type == "current_mirror_cascode":
         inst_names.extend(["M_CAS_REF", "M_CAS_OUT"])
 
-    transistors = [_extract_transistor_op(op_data, name) for name in inst_names]
-    sat_margins = [t.sat_margin_v for t in transistors if t.sat_margin_v is not None]
-    min_sat_margin_v = min(sat_margins) if sat_margins else None
-
-    for t in transistors:
-        if t.region is not None and t.region != 2:
-            diagnostics.append(
-                f"{t.inst} is in {t.region_name} (region={t.region}, "
-                f"Vds={t.vds_v}, Vdsat={t.vdsat_v}); expected saturation (region=2)."
-            )
-        elif t.sat_margin_v is not None and t.sat_margin_v < 0.05:
-            diagnostics.append(
-                f"{t.inst} has tight saturation margin ({t.sat_margin_v*1e3:.1f} mV)."
-            )
+    role_specs = [
+        DeviceRoleSpec(inst=name, expected_region="saturation", min_sat_margin_v=0.05)
+        for name in inst_names
+    ]
+    extracted_ops, min_sat_margin_v, op_diags = extract_all_transistor_ops(op_data, role_specs)
+    op_by_inst = {t.inst: t for t in extracted_ops}
+    transistors = [op_by_inst.get(name, TransistorOP(inst=name)) for name in inst_names]
+    diagnostics.extend(op_diags)
 
     # Branch currents from dcOp (V_OUT:p is current leaving + terminal of V_OUT into out_node)
     i_out_nom_a: float | None = None

@@ -188,14 +188,23 @@ def evaluate_point(
     t_render_s = time.perf_counter() - t_bridge_start
 
     t_sim_start = time.perf_counter()
-    try:
-        sim_result = sim.run_simulation(str(deck_path), run_params)
-    except Exception as exc:
-        sim_result = SimpleNamespace(
-            ok=False,
-            errors=[f"Simulator exception: {exc}"],
-            metadata={},
-        )
+    sim_result: Any = None
+    for attempt in range(2):
+        try:
+            sim_result = sim.run_simulation(str(deck_path), run_params)
+        except Exception as exc:
+            sim_result = SimpleNamespace(
+                ok=False,
+                errors=[f"Simulator exception: {exc}"],
+                metadata={},
+            )
+        # Retry once on transient Windows filesystem lock during remote .raw download move
+        errs_txt = " ".join(str(e) for e in (getattr(sim_result, "errors", None) or []))
+        if getattr(sim_result, "ok", False) or attempt > 0 or (
+            "WinError 5" not in errs_txt and "WinError 32" not in errs_txt
+        ):
+            break
+        time.sleep(0.15)
     t_spectre_s = time.perf_counter() - t_sim_start
 
     t_analyze_start = time.perf_counter()

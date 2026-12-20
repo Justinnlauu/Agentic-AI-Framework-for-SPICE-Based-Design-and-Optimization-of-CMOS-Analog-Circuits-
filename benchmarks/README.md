@@ -37,5 +37,6 @@ Every benchmark directory under `benchmarks/<tier>/<circuit>/` follows the exact
   ```bash
   analog-agent eval-skills --output-dir optimization/skill_eval --n-trials 5 --max-evals 25 --markdown-out benchmarks/SKILL_EVALUATION.md
   ```
+- **[LIVE_VERIFICATION.md](LIVE_VERIFICATION.md)**: Live **Cadence Virtuoso IC6.1.8 + Spectre 23.1** end-to-end verification (commercial 130 nm CMOS PAS PDK closed-loop optimization, PAS-CDF back-annotation & netlist re-export, golden `+aps` signoff, and all 8 Tier 1–3 decks on live Spectre 23.1; anonymized with zero foundry paths or raw artifacts).
 
 > **Rule:** Never commit raw Spectre outputs (`.raw`, `.psf`, `.log`, `.out`, waveforms, plots) or proprietary PDK model files here. Live optimization runs belong in gitignored `optimization/`.

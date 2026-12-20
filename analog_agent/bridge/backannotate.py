@@ -10,6 +10,8 @@ components (``res``, ``cap``, ``ind``).
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any, Mapping
 
 from analog_agent.circuits.current_mirror import _instance_cdf_values, _select_device
@@ -17,6 +19,152 @@ from analog_agent.bridge.pdk import format_eng, snap_params
 from analog_agent.schemas import DesignSpec, PDKDeviceProfile, PDKProfile
 
 _MOS_SHORTHANDS = frozenset({"w", "wf", "l", "nf", "m"})
+_ENG_SCALE = {
+    "a": 1e-18,
+    "f": 1e-15,
+    "p": 1e-12,
+    "n": 1e-9,
+    "u": 1e-6,
+    "m": 1e-3,
+    "k": 1e3,
+    "meg": 1e6,
+    "g": 1e9,
+    "t": 1e12,
+}
+_ENG_NUM_RE = re.compile(r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]*)\s*$")
+
+
+def _parse_eng_value(raw: Any) -> float | None:
+    """Parse a CDF numeric string such as ``'2u'``, ``'230n'``, ``'2'`` into a float."""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = float(raw)
+        return val if math.isfinite(val) else None
+    if not isinstance(raw, str):
+        return None
+    m = _ENG_NUM_RE.match(raw)
+    if not m:
+        return None
+    num = float(m.group(1))
+    sfx = m.group(2).lower()
+    if not sfx:
+        return num
+    if sfx in _ENG_SCALE:
+        return num * _ENG_SCALE[sfx]
+    if len(sfx) > 1 and sfx[0] in _ENG_SCALE:
+        return num * _ENG_SCALE[sfx[0]]
+    return None
+
+
+def _needs_pas_cdf_refresh(
+    inst_name: str,
+    spec: DesignSpec,
+    pdk_profile: PDKProfile,
+    cdf_vals: Mapping[str, str],
+) -> bool:
+    """Return True when the instance uses a Cadence PAS PDK CDF (e.g. SilTerra/TSMC PAS)."""
+    if any(k in cdf_vals for k in ("fingerWidth", "fingerLength", "numFinger", "totalWidth")):
+        return True
+    dev = _lookup_device_for_instance(inst_name, None, spec, pdk_profile)
+    if dev is None:
+        return False
+    return (
+        "pasUpdateParamList" in dev.readonly_cdf
+        or "fingerWidth" in dev.editable_cdf
+    )
+
+
+def _refresh_pas_instance_cdf(
+    client: Any,
+    lib: str,
+    cell: str,
+    inst_name: str,
+    cdf_vals: Mapping[str, str],
+) -> bool:
+    """Run PAS-compatible instance-CDF initialization and callbacks on *inst_name*.
+
+    Standard ``set_instance_params`` evaluates callbacks against ``cCDF`` without
+    calling ``PasCdfFormInit(iCDF)``. On Cadence PAS PDKs (such as SilTerra C13),
+    that leaves derived parameters (``totalWidth``, ``as/ad/ps/pd``, ``nrs/nrd``)
+    stale. This helper runs ``PasCdfFormInit(iCDF)`` + each modified parameter's
+    callback on the instance CDF and commits with ``cdfUpdateInstParam``.
+    """
+    from virtuoso_bridge.virtuoso.ops import escape_skill_string, q
+
+    kv_tokens = " ".join(f"{q(str(k))} {q(str(v))}" for k, v in cdf_vals.items())
+    skill = (
+        "let((cv inst cdf cdfgData cdfgForm kv pair pname pval p cb) "
+        f'cv = dbOpenCellViewByType("{escape_skill_string(lib)}" "{escape_skill_string(cell)}" "schematic" "schematic" "a") '
+        'unless(cv error("schematic cellview not found")) '
+        "unwindProtect(progn("
+        f'inst = car(setof(x cv~>instances x~>name == "{escape_skill_string(inst_name)}")) '
+        'unless(inst error("instance not found")) '
+        "cdf = cdfGetInstCDF(inst) "
+        "when(cdf "
+        "cdfgData = cdf "
+        "cdfgForm = nil "
+        f"kv = list({kv_tokens}) "
+        "pair = kv "
+        "while(pair "
+        "pname = car(pair) pval = cadr(pair) "
+        'dbReplaceProp(inst sprintf(nil "%s" pname) "string" pval) '
+        "when(get(cdf pname) putprop(get(cdf pname) pval 'value)) "
+        "pair = cddr(pair)) "
+        "when(isCallable('PasCdfFormInit) errset(PasCdfFormInit(cdf) t)) "
+        "pair = kv "
+        "while(pair "
+        "pname = car(pair) p = get(cdf pname) cb = when(p p~>callback) "
+        'when(and(stringp(cb) cb != "") errset(evalstring(cb) t)) '
+        "pair = cddr(pair)) "
+        "when(isCallable('cdfUpdateInstParam) errset(cdfUpdateInstParam(inst) t))) "
+        "schCheck(cv) dbSave(cv) t) "
+        "when(cv dbClose(cv))))"
+    )
+    res = client.execute_skill(skill)
+    return bool(getattr(res, "ok", False))
+
+
+def _check_readback_consistency(
+    updates_by_inst: Mapping[str, Mapping[str, str]],
+    readback_instances: Mapping[str, Mapping[str, Any]],
+) -> tuple[list[str], list[str]]:
+    """Verify applied CDF values and derived ``totalWidth = fingerWidth * numFinger``.
+
+    Returns ``(all_mismatches, derived_cdf_mismatches)``.
+    """
+    mismatches: list[str] = []
+    derived_mismatches: list[str] = []
+    for inst_name, expected in updates_by_inst.items():
+        rb = readback_instances.get(inst_name)
+        if not isinstance(rb, Mapping):
+            mismatches.append(f"{inst_name}: missing from schematic readback")
+            continue
+        for key, exp_str in expected.items():
+            if key not in rb:
+                continue
+            exp_f = _parse_eng_value(exp_str)
+            act_f = _parse_eng_value(rb.get(key))
+            if exp_f is not None and act_f is not None:
+                tol = max(abs(exp_f) * 1e-2, 1e-15)
+                if abs(act_f - exp_f) > tol:
+                    mismatches.append(f"{inst_name}.{key}: expected {exp_str}, read back {rb.get(key)!r}")
+            elif str(rb.get(key)).strip() != str(exp_str).strip():
+                mismatches.append(f"{inst_name}.{key}: expected {exp_str!r}, read back {rb.get(key)!r}")
+
+        # Derived width check for PAS / multi-finger PDKs (stale totalWidth -> netlist mismatch!)
+        if "fingerWidth" in rb and "numFinger" in rb and "totalWidth" in rb:
+            fw = _parse_eng_value(rb.get("fingerWidth"))
+            nf = _parse_eng_value(rb.get("numFinger"))
+            tw = _parse_eng_value(rb.get("totalWidth"))
+            if fw is not None and nf is not None and tw is not None and fw > 0 and nf >= 1:
+                exp_tw = fw * nf
+                if abs(tw - exp_tw) > max(exp_tw * 1e-2, 1e-15):
+                    msg = (
+                        f"{inst_name}.totalWidth={rb.get('totalWidth')!r} stale "
+                        f"(expected fingerWidth*numFinger = {format_eng(exp_tw)})"
+                    )
+                    mismatches.append(msg)
+                    derived_mismatches.append(msg)
+    return mismatches, derived_mismatches
 
 
 def _lookup_device_for_instance(
@@ -184,12 +332,24 @@ def sync_params_to_schematic(
 
     applied: dict[str, dict[str, str]] = {}
     failed_instances: dict[str, str] = {}
+    pas_refreshed: list[str] = []
     for inst_name, cdf_vals in updates_by_inst.items():
         if cdf_vals:
             try:
-                applied[inst_name] = set_instance_params(
-                    client, inst_name, param_filters=None, **cdf_vals
-                )
+                if (
+                    hasattr(client, "execute_skill")
+                    and _needs_pas_cdf_refresh(inst_name, spec, pdk_profile, cdf_vals)
+                ):
+                    # PAS PDK path: open target (lib, cell) directly (immune to multi-window
+                    # geGetEditCellView focus drift) and execute PasCdfFormInit + iCDF callbacks.
+                    if not _refresh_pas_instance_cdf(client, lib, cell, inst_name, cdf_vals):
+                        raise RuntimeError(f"PAS CDF refresh failed for {inst_name} in {lib}/{cell}")
+                    applied[inst_name] = dict(cdf_vals)
+                    pas_refreshed.append(inst_name)
+                else:
+                    applied[inst_name] = set_instance_params(
+                        client, inst_name, param_filters=None, **cdf_vals
+                    )
             except Exception as exc:
                 failed_instances[inst_name] = str(exc)
 
@@ -199,6 +359,7 @@ def sync_params_to_schematic(
         "cell": cell,
         "snapped_params": snapped,
         "applied_cdf": applied,
+        "pas_refreshed": pas_refreshed,
         "failed_instances": failed_instances,
         "check_ok": bool(check_report.ok) and not failed_instances,
         "check_status": str(check_report.status),
@@ -209,10 +370,15 @@ def sync_params_to_schematic(
     if verify_readback:
         readback = client.schematic.read(lib, cell, include_param_evidence=True)
         target_insts = set(updates_by_inst.keys())
-        result["readback_instances"] = {
+        rb_map = {
             inst.get("name"): inst.get("params", {})
             for inst in (readback.get("instances") or [])
             if isinstance(inst, dict) and inst.get("name") in target_insts
         }
+        result["readback_instances"] = rb_map
+        mismatches, derived_mismatches = _check_readback_consistency(updates_by_inst, rb_map)
+        result["readback_mismatches"] = mismatches
+        if derived_mismatches:
+            result["check_ok"] = False
 
     return result

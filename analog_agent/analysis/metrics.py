@@ -117,6 +117,29 @@ def _read_signal_vector(data: Mapping[str, Any], expr: str) -> list[complex] | N
 # ---------------------------------------------------------------------------
 
 
+_NON_MOS_PREFIXES = ("Q", "D", "R", "C", "L", "V", "I")
+
+
+def _is_mos_instance(op_data: Mapping[str, Any], inst: str) -> bool:
+    """Distinguish MOSFETs from BJTs/diodes (which also emit ``:region`` in Spectre ``dcOpInfo``)."""
+    has_mos_key = any(
+        f"{inst}{sep}{fld}" in op_data
+        for sep in (":", ".")
+        for fld in ("vdsat", "vds", "vgs", "vth", "gds")
+    )
+    if has_mos_key:
+        return True
+    has_bjt_key = any(
+        f"{inst}{sep}{fld}" in op_data
+        for sep in (":", ".")
+        for fld in ("vbe", "vbc", "vce", "ic", "ib", "betaac", "betadc")
+    )
+    if has_bjt_key:
+        return False
+    leaf = inst.rsplit(".", 1)[-1].upper()
+    return not leaf.startswith(_NON_MOS_PREFIXES)
+
+
 def _discover_mos_prefixes(op_data: Mapping[str, Any]) -> list[str]:
     """Auto-discover MOS instance names from flattened ``dcOpInfo.info`` struct keys."""
     prefixes: list[str] = []
@@ -125,7 +148,7 @@ def _discover_mos_prefixes(op_data: Mapping[str, Any]) -> list[str]:
         for sep in (":", "."):
             if k.endswith(f"{sep}region") or k.endswith(f"{sep}vdsat"):
                 inst = k.rsplit(sep, 1)[0]
-                if inst and inst not in seen:
+                if inst and inst not in seen and _is_mos_instance(op_data, inst):
                     seen.add(inst)
                     prefixes.append(inst)
     return prefixes
@@ -141,6 +164,47 @@ def _lookup_mos_field(op_data: Mapping[str, Any], inst_candidates: Sequence[str]
     return None
 
 
+def _match_discovered_mos(discovered: Sequence[str], target_inst: str, op_data: Mapping[str, Any]) -> list[str]:
+    """Match a schematic/role MOS name against discovered Spectre OP prefixes.
+
+    Supports:
+    - exact match: ``M_REF`` -> ``M_REF``
+    - hierarchical DUT prefix: ``M_REF`` -> ``I_MIRROR.M_REF``
+    - subcircuit-wrapped commercial PDK macro-models (SilTerra ``.mint``, TSMC ``.m1``,
+      GF/SkyWater wrappers): ``M_REF`` -> ``I_MIRROR.M_REF.mint`` or ``M_REF.m1``
+    """
+    target_parts = tuple(p for p in target_inst.split(".") if p)
+    if not target_parts:
+        return []
+    n = len(target_parts)
+    ranked: list[tuple[int, int, float, str]] = []
+    for cand in discovered:
+        parts = tuple(p for p in cand.split(".") if p)
+        if len(parts) < n:
+            continue
+        match_rank: int | None = None
+        if parts == target_parts:
+            match_rank = 0
+        elif parts[-n:] == target_parts:
+            match_rank = 1
+        else:
+            for idx in range(len(parts) - n):
+                if parts[idx : idx + n] == target_parts:
+                    match_rank = 2
+                    break
+        if match_rank is None:
+            continue
+        # Prefer primary core MOS (highest |ids| / gm) if a PDK macro wraps multiple MOS devices.
+        id_val = _lookup_mos_field(op_data, (cand,), "ids")
+        if id_val is None:
+            id_val = _lookup_mos_field(op_data, (cand,), "id")
+        gm_val = _lookup_mos_field(op_data, (cand,), "gm")
+        strength = abs(id_val) if id_val is not None else (abs(gm_val) * 1e-3 if gm_val is not None else 0.0)
+        ranked.append((match_rank, len(parts), -strength, cand))
+    ranked.sort()
+    return [item[3] for item in ranked]
+
+
 def extract_all_transistor_ops(
     op_data: Mapping[str, Any],
     device_roles: Sequence[DeviceRoleSpec] = (),
@@ -154,19 +218,23 @@ def extract_all_transistor_ops(
     matched_discovered: set[str] = set()
 
     for r in device_roles:
-        suffix_matches = [
-            d for d in discovered if d == r.inst or d.endswith(f".{r.inst}")
-        ]
-        for m in suffix_matches:
+        matches = _match_discovered_mos(discovered, r.inst, op_data)
+        for m in matches:
             matched_discovered.add(m)
-        cands = tuple(dict.fromkeys([r.inst, *suffix_matches]))
+        cands = tuple(dict.fromkeys([r.inst, *matches]))
         targets.append((r.inst, cands, r))
 
     for d in discovered:
         if d in matched_discovered:
             continue
-        short = d.rsplit(".", 1)[-1]
+        parts = d.split(".")
+        short = parts[-1]
         role = role_map.get(d) or role_map.get(short)
+        if role is None:
+            for seg in reversed(parts[:-1]):
+                if seg in role_map:
+                    role = role_map[seg]
+                    break
         targets.append((d, (d, short) if short != d else (d,), role))
 
     transistors: list[TransistorOP] = []
@@ -208,6 +276,8 @@ def extract_all_transistor_ops(
 
         vov_v = (abs(vgs_v) - abs(vth_v)) if (vgs_v is not None and vth_v is not None) else None
         sat_margin_v = (abs(vds_v) - abs(vdsat_v)) if (vds_v is not None and vdsat_v is not None) else None
+        if sat_margin_v is None:
+            sat_margin_v = _lookup_mos_field(op_data, cands, "vsat_marg")
         gm_over_id = (
             abs(gm_s) / abs(id_a)
             if (gm_s is not None and id_a is not None and abs(id_a) > 1e-18)

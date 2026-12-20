@@ -574,5 +574,6 @@ class PhysicsGuidedOptimizer:
             "best_iter_id": best_rec.iter_id,
             "best_svs": best_rec.svs,
             "best_params": dict(best_rec.params),
+            "best_digest": best_rec.digest,
             "signoff": signoff_res.model_dump(mode="json") if signoff_res else None,
         }
