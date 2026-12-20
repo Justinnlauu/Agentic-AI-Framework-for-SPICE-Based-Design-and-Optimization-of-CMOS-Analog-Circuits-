@@ -10,9 +10,15 @@ import yaml
 
 from virtuoso_bridge.models import ExecutionStatus, VirtuosoResult
 
-from analog_agent.bridge.backannotate import sync_params_to_schematic
+from analog_agent.bridge.backannotate import sync_params_to_schematic, verify_cdf_plan
 from analog_agent.circuits.current_mirror import default_current_mirror_spec
-from analog_agent.bridge.pdk import discover_pdk_device, format_eng, parse_eng, snap_params
+from analog_agent.bridge.pdk import (
+    discover_pdk_device,
+    format_eng,
+    parse_eng,
+    snap_params,
+    validate_params_against_spec,
+)
 from analog_agent.schemas import PDKProfile
 
 
@@ -130,6 +136,24 @@ def test_eng_parsing_and_grid_snapping() -> None:
     assert abs(snapped["w_unit"] - 1.235e-6) < 1e-12
     assert abs(snapped["l_mir"] - 60e-9) < 1e-12
     assert snapped["nf_ref"] == 3.0
+
+    # Validation helper catches missing, out-of-bounds, and off-grid parameters
+    warns = validate_params_against_spec(
+        {"w_unit": "1.233u", "l_mir": "50n", "nf_ref": 2}, spec.parameters
+    )
+    assert any("off-grid" in w for w in warns)
+    assert any("out of bounds" in w for w in warns)
+    assert any("Missing parameter 'nf_out'" in w for w in warns)
+
+
+def test_verify_cdf_plan_offline_dry_run() -> None:
+    client = _FakeVirtuosoClient()
+    dev = discover_pdk_device(client, "tsmcN65", "nch")
+    pdk = PDKProfile(pdk_name="tsmc65", lib="tsmcN65", nmos=dev)
+    spec = default_current_mirror_spec("cm_plan")
+    plan = verify_cdf_plan(spec, pdk, spec.initial_params)
+    assert plan["ok"] is True
+    assert set(plan["updates_by_inst"]) == {"M_REF", "M_OUT"}
 
 
 def test_all_new_skills_have_valid_yaml_frontmatter() -> None:

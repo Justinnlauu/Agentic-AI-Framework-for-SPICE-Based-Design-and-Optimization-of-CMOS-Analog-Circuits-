@@ -1,0 +1,11 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 v_in_cm=0.55 c_load=500f temp_c=27 w_in=8u l_in=180n w_load=16u l_load=180n v_bp=0.65
+
+// Fallback placeholder models (replace via discover-pdk / export-and-split for live PDK runs)
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/common_source.scs"
+include "../tb/tb_common_source.scs"

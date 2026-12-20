@@ -131,6 +131,26 @@ def resolve_cdf_updates_from_spec(
     return resolved
 
 
+def verify_cdf_plan(
+    spec: DesignSpec,
+    pdk_profile: PDKProfile,
+    params: Mapping[str, float],
+) -> dict[str, Any]:
+    """Offline dry-run verification of CDF target mappings before touching Virtuoso."""
+    snapped = snap_params(params, spec.parameters)
+    warnings: list[str] = []
+    updates_by_inst = resolve_cdf_updates_from_spec(spec, pdk_profile, snapped)
+    for p in spec.parameters:
+        if p.name not in snapped:
+            warnings.append(f"Parameter {p.name!r} missing from input params")
+    return {
+        "ok": len(warnings) == 0,
+        "snapped_params": snapped,
+        "updates_by_inst": updates_by_inst,
+        "warnings": warnings,
+    }
+
+
 def sync_params_to_schematic(
     client: Any,
     lib: str,
@@ -163,11 +183,15 @@ def sync_params_to_schematic(
         raise RuntimeError(f"Failed to open schematic window {lib}/{cell}: {win_res.errors}")
 
     applied: dict[str, dict[str, str]] = {}
+    failed_instances: dict[str, str] = {}
     for inst_name, cdf_vals in updates_by_inst.items():
         if cdf_vals:
-            applied[inst_name] = set_instance_params(
-                client, inst_name, param_filters=None, **cdf_vals
-            )
+            try:
+                applied[inst_name] = set_instance_params(
+                    client, inst_name, param_filters=None, **cdf_vals
+                )
+            except Exception as exc:
+                failed_instances[inst_name] = str(exc)
 
     check_report = client.schematic.check_and_save(lib, cell)
     result: dict[str, Any] = {
@@ -175,9 +199,10 @@ def sync_params_to_schematic(
         "cell": cell,
         "snapped_params": snapped,
         "applied_cdf": applied,
-        "check_ok": bool(check_report.ok),
+        "failed_instances": failed_instances,
+        "check_ok": bool(check_report.ok) and not failed_instances,
         "check_status": str(check_report.status),
-        "errors": check_report.check_error_count,
+        "errors": check_report.check_error_count + len(failed_instances),
         "warnings": check_report.check_warning_count,
     }
 

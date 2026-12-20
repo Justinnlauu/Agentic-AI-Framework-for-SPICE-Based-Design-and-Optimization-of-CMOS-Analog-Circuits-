@@ -170,7 +170,10 @@ class TopologySchematicBuilder:
         self.y_vss: float | None = None
 
     def _reg_var(self, name: str) -> str:
-        safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in name)
+        cleaned = name.strip()
+        if not cleaned:
+            raise ValueError("Instance or pin name must be non-empty")
+        safe = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in cleaned)
         self._vars.add(safe)
         return safe
 

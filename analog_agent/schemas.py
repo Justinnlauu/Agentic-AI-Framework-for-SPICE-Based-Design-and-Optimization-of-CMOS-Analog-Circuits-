@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 MOS_REGION_NAMES: dict[int, str] = {
@@ -71,8 +71,24 @@ class ParameterSpec(BaseModel):
     cdf_targets: list[str] = Field(default_factory=list)
 
 
+BenchmarkTier = Literal["tier1", "tier2", "tier3"]
+
+NominalConstraintCategory = Literal[
+    "dc_gain",
+    "ugbw",
+    "phase_margin",
+    "power_ceiling",
+    "output_swing",
+    "min_sat_margin",
+    "ratio_error",
+    "output_resistance",
+    "compliance_voltage",
+    "other",
+]
+
+
 class SpecConstraint(BaseModel):
-    """A single electrical specification target."""
+    """A single nominal electrical specification target."""
 
     metric: str
     op: Literal[">=", "<=", "=="]
@@ -81,6 +97,27 @@ class SpecConstraint(BaseModel):
     hard: bool = True
     unit: str = ""
     tolerance: float = 0.0
+    category: NominalConstraintCategory | None = None
+
+
+class ReferenceBaseline(BaseModel):
+    """Textbook / hand-calculated reference sizing baseline for normalized ratio comparisons."""
+
+    fom_ref: float
+    area_ref_um2: float
+    params: dict[str, float] = Field(default_factory=dict)
+    metrics: dict[str, float] = Field(default_factory=dict)
+    notes: str = ""
+
+
+class FoMDefinition(BaseModel):
+    """Explicit Figure-of-Merit (FoM) definition for a benchmark circuit."""
+
+    name: str
+    metric: str
+    sense: Literal["min", "max"] = "max"
+    formula: str = ""
+    unit: str = ""
 
 
 class DeviceRoleSpec(BaseModel):
@@ -129,6 +166,9 @@ class DesignSpec(BaseModel):
 
     project_name: str
     circuit_type: str = "current_mirror_2t"
+    tier: BenchmarkTier | None = None
+    tunable_dim_d: int | None = None
+    nominal_only: bool = True
     polarity: Literal["nmos", "pmos"] = "nmos"
     vdd_v: float = 1.2
     i_ref_a: float = 50e-6
@@ -148,7 +188,20 @@ class DesignSpec(BaseModel):
     constraints: list[SpecConstraint] = Field(default_factory=list)
     objective_metric: str = "p_dc_w"
     objective_sense: Literal["min", "max"] = "min"
+    fom_definition: FoMDefinition | None = None
+    reference_baseline: ReferenceBaseline | None = None
     initial_params: dict[str, float] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_tunable_dim(self) -> DesignSpec:
+        param_count = len(self.parameters)
+        if self.tunable_dim_d is None:
+            self.tunable_dim_d = param_count
+        elif self.tunable_dim_d != param_count:
+            raise ValueError(
+                f"tunable_dim_d ({self.tunable_dim_d}) must match len(parameters) ({param_count})."
+            )
+        return self
 
 
 class TransistorOP(BaseModel):
@@ -171,6 +224,24 @@ class TransistorOP(BaseModel):
     gm_over_id: float | None = None
     intrinsic_gain: float | None = None
     cgg_f: float | None = None
+    w_m: float | None = None
+    l_m: float | None = None
+    nf: int | None = None
+    m: int | None = None
+    gate_area_um2: float | None = None
+
+
+class DiagnosticEntry(BaseModel):
+    """Structured diagnostic pinpointing a failed transistor, tight margin, or missed spec."""
+
+    kind: Literal["transistor_region", "sat_margin", "spec_violation", "sim_failure", "pareto_conflict"]
+    severity: Literal["error", "warning"] = "error"
+    target: str
+    message: str
+    actual: float | None = None
+    expected: float | str | None = None
+    margin: float | None = None
+    unit: str = ""
 
 
 class SpecMargin(BaseModel):
@@ -196,16 +267,40 @@ class AnalysisDigest(BaseModel):
     metrics: dict[str, float | None] = Field(default_factory=dict)
     margins: list[SpecMargin] = Field(default_factory=list)
     all_hard_passed: bool = False
+    svs: float = 0.0
     total_violation: float = 0.0
+    total_gate_area_um2: float | None = None
+    min_vds_margin_mv: float | None = None
     scalar_score: float = 1e6
     diagnostics: list[str] = Field(default_factory=list)
+    structured_diagnostics: list[DiagnosticEntry] = Field(default_factory=list)
     pareto_conflicts: list[str] = Field(default_factory=list)
+    t_spectre_s: float | None = None
+    t_bridge_s: float | None = None
+
+
+class NominalSignoffResult(BaseModel):
+    """Nominal spec signoff verdict and ±5% post-signoff width sensitivity retention check."""
+
+    converged: bool
+    nominal_only: bool = True
+    nominal_svs: float = 0.0
+    nominal_min_vds_margin_mv: float | None = None
+    nominal_gate_area_um2: float | None = None
+    perturbation_pct: float = 5.0
+    width_params_perturbed: list[str] = Field(default_factory=list)
+    plus_5pct_passed: bool = False
+    minus_5pct_passed: bool = False
+    plus_5pct_svs: float | None = None
+    minus_5pct_svs: float | None = None
+    retention_rate: float = 0.0
 
 
 class IterationRecord(BaseModel):
-    """One append-only experiment iteration entry in iterations.jsonl."""
+    """One append-only experiment iteration entry in iterations.jsonl with full telemetry."""
 
     iter_id: int
+    iter: int | None = None
     parent_iter_id: int | None = None
     timestamp: str = Field(default_factory=utc_now_iso)
     phase: Literal[
@@ -217,15 +312,57 @@ class IterationRecord(BaseModel):
         "signoff",
     ] = "physics"
     params: dict[str, float] = Field(default_factory=dict)
+    tunable_dim_D: int | None = None
     param_diff: dict[str, dict[str, float | None]] = Field(default_factory=dict)
     rationale: str = ""
     expected_effects: str = ""
+    targeted_metric: str = ""
     netlist_sha256: str | None = None
     sim_mode: str = "ax"
     sim_ok: bool = False
+    valid_sim: bool | None = None
     sim_errors: list[str] = Field(default_factory=list)
     digest: AnalysisDigest | None = None
+    metrics: dict[str, float | None] = Field(default_factory=dict)
+    svs: float | None = None
+    total_gate_area_um2: float | None = None
+    min_vds_margin_mv: float | None = None
+    passed_all_specs: bool | None = None
+    t_llm_s: float = 0.0
+    t_spectre_s: float = 0.0
+    t_bridge_s: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+    est_cost_usd: float = 0.0
     is_best: bool = False
     virtuoso_synced: bool = False
     artifacts: dict[str, str] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _sync_telemetry_fields(self) -> IterationRecord:
+        if self.iter is None:
+            self.iter = self.iter_id
+        if self.tunable_dim_D is None:
+            self.tunable_dim_D = len(self.params)
+        if self.valid_sim is None:
+            self.valid_sim = bool(self.sim_ok)
+        if self.digest is not None:
+            if not self.metrics and self.digest.metrics:
+                self.metrics = dict(self.digest.metrics)
+            if self.svs is None:
+                self.svs = float(self.digest.svs)
+            if self.total_gate_area_um2 is None:
+                self.total_gate_area_um2 = self.digest.total_gate_area_um2
+            if self.min_vds_margin_mv is None:
+                self.min_vds_margin_mv = self.digest.min_vds_margin_mv
+            if self.passed_all_specs is None:
+                self.passed_all_specs = bool(self.sim_ok and self.digest.all_hard_passed)
+            if self.t_spectre_s == 0.0 and self.digest.t_spectre_s is not None:
+                self.t_spectre_s = float(self.digest.t_spectre_s)
+            if self.t_bridge_s == 0.0 and self.digest.t_bridge_s is not None:
+                self.t_bridge_s = float(self.digest.t_bridge_s)
+        elif self.passed_all_specs is None:
+            self.passed_all_specs = False
+        return self

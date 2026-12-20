@@ -1,0 +1,11 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 v_in_cm=0.6 c_load=2p temp_c=27 w_in=12u l_in=180n w_load=10u l_load=250n w_tail=14u w_out_p=24u w_out_n=18u c_c=1p r_z=1.5k v_bn=0.55
+
+// Fallback placeholder models (replace via discover-pdk / export-and-split for live PDK runs)
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/miller_opamp.scs"
+include "../tb/tb_miller_opamp.scs"

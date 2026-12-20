@@ -5,14 +5,13 @@ This Final Year Project (FYP) is a closed-loop AI framework for automated CMOS a
 
 ## Current Project Status
 - **Working:**
-  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `backannotate`, `report`).
-  - EDA/SPICE bridge: live PDK CDF discovery, engineering-unit grid snapping, remote-safe Spectre deck rendering, parallel sensitivity probing, CDF back-annotation, and `TopologySchematicBuilder`.
-  - Universal PSF ASCII analyzer (`DC OP`, `DC sweep`, `AC/STB`, `transient/eye`, `noise`, composite FoM, Pareto conflict detector).
-  - Append-only experiment ledger (`iterations.jsonl`), rollback, `HISTORY.md`, and HTML signoff dashboard.
-  - Tier-1 reference circuit (2T & Cascode Current Mirror) + 5 offline unit test suites + 6 modular `skills/analog-*/` playbooks.
-- **Unfinished / Next Up:**
-  - Curated, versioned `benchmarks/` suite (`tier1/`–`tier3/` `spec.yaml` + clean `.scs` testbenches; prior runs live ad-hoc in gitignored `optimization/`).
-  - Multi-corner / PVT verification, systematic baseline comparisons (random / SciPy / TuRBO vs. physics-guided agent), and thesis figure generation (see [FYP_DEV_PLAN.md](FYP_DEV_PLAN.md)).
+  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `report`, `signoff`, `baseline`, `campaign`, `analyze-campaign`, `backannotate`).
+  - Curated 3-tier nominal benchmark suite (`benchmarks/tier1/`–`tier3/`, 8 circuits total) with tunable dimension $D$, textbook reference baselines ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$), explicit nominal constraints, and lint-clean `.scs` decks.
+  - Hands-free EDA/SPICE bridge: live PDK CDF discovery, grid snapping, deterministic Spectre deck rendering + batch execution, parallel sensitivity probing, CDF back-annotation, and `TopologySchematicBuilder`.
+  - Universal PSF ASCII analyzer (`DC OP`, `DC sweep`, `AC/STB`, `transient/eye`, `noise`, SVS, Total Active Gate Area $\sum W \cdot L$, Min Saturation Margin in mV, structured failure diagnostics, Pareto conflict detector, and $g_m/I_D$ physics guidance).
+  - Upgraded 17-field telemetry ledger (`iterations.jsonl`), duplicate-proposal memory, nominal spec signoff + $\pm 5\%$ sizing sensitivity check, physics-guided optimizer, head-to-head baselines/ablations (random, Bayesian GP-EI, naive zero-shot LLM), multi-trial campaign runner, and statistical Markdown/LaTeX/plot report generator (`analog_agent/analysis/report.py`).
+- **Next Up (Live Hardware Campaigns):**
+  - Execute live Cadence/Spectre multi-trial campaigns across `benchmarks/tier1/`–`tier3/` on target PDK hardware and feed ledgers into `analog-agent analyze-campaign` for final thesis figures (see [FYP_DEV_PLAN.md](FYP_DEV_PLAN.md)).
 
 ## Repository Map
 ```text
@@ -29,10 +28,14 @@ This Final Year Project (FYP) is a closed-loop AI framework for automated CMOS a
 │   │   ├── backannotate.py                # Generic MOS + passive Virtuoso CDF back-annotation
 │   │   └── topology_builder.py            # Vertical-hierarchy Virtuoso schematic SKILL builder
 │   ├── analysis/
-│   │   └── metrics.py                     # Universal PSF metric extractors & Pareto detector
+│   │   ├── metrics.py                     # Universal PSF extractors, SVS, health, Pareto & gm/Id guidance
+│   │   └── report.py                      # Statistical analysis, Markdown/LaTeX tables & plots
 │   ├── optimizer/
-│   │   ├── ledger.py                      # JSONL history, rollback, HISTORY.md, signoff export
-│   │   └── signoff.py                     # Static HTML design review dashboard builder
+│   │   ├── ledger.py                      # 17-field telemetry JSONL, memory guard, rollback, HISTORY.md
+│   │   ├── signoff.py                     # Nominal signoff, ±5% width sensitivity & HTML dashboard
+│   │   ├── physics_agent.py               # Physics-guided closed-loop optimizer with ablation toggles
+│   │   ├── baselines.py                   # Random, Bayesian GP-EI, naive zero-shot LLM & ablations
+│   │   └── campaign.py                    # Multi-trial campaign runner across Tiers 1–3 & dim D
 │   └── circuits/
 │       └── current_mirror.py              # Tier-1 reference circuit (2T & Cascode Mirror)
 ├── benchmarks/                            # Versioned Tier 1–3 circuit specs & clean .scs TBs

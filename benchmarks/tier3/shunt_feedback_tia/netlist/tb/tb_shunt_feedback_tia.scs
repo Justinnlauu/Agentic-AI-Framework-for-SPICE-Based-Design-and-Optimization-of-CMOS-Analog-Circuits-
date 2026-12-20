@@ -1,0 +1,15 @@
+// Testbench for Wideband Shunt-Feedback CMOS TIA (Nominal 27C: DC OP + AC Transimpedance)
+V_VDD (vdd 0) vsource dc=vdd_val type=dc
+V_VSS (vss 0) vsource dc=0 type=dc
+V_BBUF (vbbuf 0) vsource dc=v_bbuf type=dc
+I_IN (0 iin) isource dc=0 mag=1 type=dc
+C_PD (iin 0) capacitor c=c_pd
+C_LOAD (vout 0) capacitor c=c_load
+I_DUT (iin vout vbbuf vdd vss) shunt_feedback_tia w_n_core=w_n_core w_p_core=w_p_core l_core=l_core r_fb=r_fb l_pk=l_pk w_buf=w_buf w_bsink=w_bsink l_buf=l_buf
+
+simulatorOptions options reltol=1e-4 vabstol=1e-6 iabstol=1e-12 temp=temp_c tnom=27
+dcOp dc write="spectre.dc" maxiters=150 maxsteps=10000 annotate=status
+dcOpInfo info what=oppoint where=rawfile
+ac ac start=100k stop=50G dec=25 annotate=status
+save iin vout V_VDD:p I_DUT.MN_CORE:oppoint I_DUT.MP_CORE:oppoint I_DUT.MN_BUF:oppoint I_DUT.MN_BSINK:oppoint
+saveOptions options save=selected

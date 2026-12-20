@@ -32,7 +32,7 @@ What `analog-agent eval` guarantees:
 - Snaps every parameter to legal PDK grids/bounds from `spec.yaml` and injects `testbench_vars` + `parameters` in place.
 - Stages local relative `dut/` & `tb/` includes into an immutable, SHA-256-hashed `runs/iter_NNN/` snapshot (identical locally and over SSH).
 - Checks `result.ok` strictly (never treats partial/failed Spectre data as valid).
-- Auto-discovers **all** MOS operating points from `dcOpInfo.info`, checks each transistor against `device_roles` (`expected_region`: `saturation`, `triode`, `cutoff`, `subthreshold`, or `any`), and returns a structured `AnalysisDigest` (`transistors`, `metrics`, signed `margins`, `all_hard_passed`, `scalar_score`, and physics `diagnostics`).
+- Auto-discovers **all** MOS operating points from `dcOpInfo.info`, checks each transistor against `device_roles` (`expected_region`: `saturation`, `triode`, `cutoff`, `subthreshold`, or `any`), and returns a structured `AnalysisDigest` containing electrical `metrics`, signed `margins`, Normalized Spec Violation Score (`svs`), physical health metrics (`total_gate_area_um2`, `min_vds_margin_mv`), `all_hard_passed`, `scalar_score`, and `structured_diagnostics` pinpointing any off-region transistor or missed spec.
 
 ## Simulation Mode Discipline
 

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from analog_agent.analysis.report import generate_full_report, load_campaign_trials
 from analog_agent.bridge.backannotate import sync_params_to_schematic
 from analog_agent.circuits.current_mirror import (
     build_current_mirror_schematic,
@@ -17,7 +18,10 @@ from analog_agent.circuits.current_mirror import (
     extract_model_includes_from_raw_netlist,
     generate_current_mirror_decks,
 )
-from analog_agent.optimizer.ledger import ProjectLedger
+from analog_agent.optimizer.baselines import STRATEGY_NAMES, run_strategy
+from analog_agent.optimizer.campaign import run_multi_trial_campaign
+from analog_agent.optimizer.ledger import ProjectLedger, estimate_llm_cost_usd
+from analog_agent.optimizer.signoff import run_nominal_signoff_sensitivity
 from analog_agent.bridge.pdk import (
     discover_pdk_device,
     format_eng,
@@ -491,19 +495,35 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         sim, run_template, spec, snapped, iter_dir, sim_mode=args.mode, project_dir=ledger.root
     )
 
+    prompt_tok = int(getattr(args, "prompt_tokens", 0) or 0)
+    comp_tok = int(getattr(args, "completion_tokens", 0) or 0)
+    cached_tok = int(getattr(args, "cached_tokens", 0) or 0)
+    est_cost = getattr(args, "est_cost_usd", None)
+    if est_cost is None:
+        est_cost = estimate_llm_cost_usd(prompt_tok, comp_tok, cached_tok)
+
     rec = IterationRecord(
         iter_id=iter_id,
         parent_iter_id=parent.iter_id if parent else None,
         phase=args.phase,
         params=snapped,
+        tunable_dim_D=spec.tunable_dim_d,
         param_diff=ledger.compute_param_diff(parent.params if parent else None, snapped),
         rationale=args.rationale,
         expected_effects=args.expected,
+        targeted_metric=getattr(args, "targeted_metric", "") or "",
         netlist_sha256=sha,
         sim_mode=args.mode,
         sim_ok=bool(sim_res.ok),
         sim_errors=list(sim_res.errors or []),
         digest=digest,
+        t_llm_s=float(getattr(args, "t_llm_s", 0.0) or 0.0),
+        t_spectre_s=float(digest.t_spectre_s or 0.0),
+        t_bridge_s=float(digest.t_bridge_s or 0.0),
+        prompt_tokens=prompt_tok,
+        completion_tokens=comp_tok,
+        cached_tokens=cached_tok,
+        est_cost_usd=float(est_cost),
         artifacts={
             "run_deck": str(deck_path),
             "raw_dir": str((sim_res.metadata or {}).get("output_dir", "")),
@@ -566,6 +586,7 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
             parent_iter_id=parent.iter_id if parent else None,
             phase="optimizer",
             params=params,
+            tunable_dim_D=spec.tunable_dim_d,
             param_diff=ledger.compute_param_diff(parent.params if parent else None, params),
             rationale=rationale,
             netlist_sha256=sha,
@@ -573,6 +594,8 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
             sim_ok=bool(sim_res.ok),
             sim_errors=list(sim_res.errors or []),
             digest=digest,
+            t_spectre_s=float(digest.t_spectre_s or 0.0),
+            t_bridge_s=float(digest.t_bridge_s or 0.0),
             artifacts={
                 "run_deck": str(deck_path),
                 "raw_dir": str((sim_res.metadata or {}).get("output_dir", "")),
@@ -615,6 +638,153 @@ def _cmd_report(args: argparse.Namespace) -> int:
     ledger = ProjectLedger(args.project_dir)
     html_path = ledger.build_signoff_dashboard(title=args.title)
     _print_json({"ok": True, "signoff_html": str(html_path), "history_md": str(ledger.root / "HISTORY.md")})
+    return 0
+
+
+def _cmd_signoff(args: argparse.Namespace) -> int:
+    from virtuoso_bridge.spectre.runner import SpectreSimulator
+
+    ledger = ProjectLedger(args.project_dir)
+    spec = ledger.load_spec()
+    run_template = ledger.root / spec.run_netlist
+    target_rec = ledger.get_record(args.iter) if args.iter is not None else ledger.get_best_record()
+    if target_rec is None or target_rec.digest is None:
+        raise RuntimeError("No valid evaluated iteration found for nominal signoff.")
+
+    def _eval_pert(pert_params: dict[str, float], label: str) -> Any:
+        iter_id = ledger.next_iter_id()
+        iter_dir = ledger.iter_dir(iter_id)
+        sim = SpectreSimulator.from_env(work_dir=iter_dir / "raw", timeout=args.timeout, profile=args.profile)
+        sim_res, digest, sha, deck = evaluate_point(
+            sim, run_template, spec, pert_params, iter_dir, sim_mode=args.mode, project_dir=ledger.root
+        )
+        ledger.append_record(
+            IterationRecord(
+                iter_id=iter_id,
+                parent_iter_id=target_rec.iter_id,
+                phase="signoff",
+                params=pert_params,
+                tunable_dim_D=spec.tunable_dim_d,
+                param_diff=ledger.compute_param_diff(target_rec.params, pert_params),
+                rationale=label,
+                netlist_sha256=sha,
+                sim_mode=args.mode,
+                sim_ok=bool(sim_res.ok),
+                sim_errors=list(sim_res.errors or []),
+                digest=digest,
+                artifacts={"run_deck": str(deck), "raw_dir": str((sim_res.metadata or {}).get("output_dir", ""))},
+            )
+        )
+        return digest
+
+    res = run_nominal_signoff_sensitivity(
+        _eval_pert, spec, target_rec.params, target_rec.digest, pct=args.pct
+    )
+    out_json = ledger.save_nominal_signoff(res)
+    html_path = ledger.build_signoff_dashboard(title=args.title)
+    _print_json(
+        {
+            "ok": res.converged,
+            "nominal_signoff_json": str(out_json),
+            "signoff_html": str(html_path),
+            "result": res.model_dump(mode="json"),
+        }
+    )
+    return 0 if res.converged else 1
+
+
+def _make_live_spectre_eval_fn(
+    spec: DesignSpec,
+    bench_dir: Path,
+    trial_dir: Path,
+    *,
+    sim_mode: str = "ax",
+    timeout: int = 600,
+    profile: str | None = None,
+) -> Any:
+    from virtuoso_bridge.spectre.runner import SpectreSimulator
+
+    template = bench_dir / spec.run_netlist
+    counter = {"n": 0}
+
+    def _eval(params: dict[str, float], _label: str) -> Any:
+        counter["n"] += 1
+        run_dir = trial_dir / "runs" / f"sim_{counter['n']:03d}"
+        sim = SpectreSimulator.from_env(work_dir=run_dir / "raw", timeout=timeout, profile=profile)
+        _sim_res, digest, _sha, _deck = evaluate_point(
+            sim, template, spec, params, run_dir, sim_mode=sim_mode, project_dir=bench_dir
+        )
+        return digest
+
+    return _eval
+
+
+def _cmd_baseline(args: argparse.Namespace) -> int:
+    ledger = ProjectLedger(args.project_dir)
+    spec = ledger.load_spec()
+    eval_fn = _make_live_spectre_eval_fn(
+        spec,
+        ledger.root,
+        ledger.root,
+        sim_mode=args.mode,
+        timeout=args.timeout,
+        profile=args.profile,
+    )
+    out = run_strategy(
+        args.method,
+        spec,
+        ledger,
+        eval_fn,
+        max_evals=args.max_evals,
+        seed=args.seed,
+        stop_on_nominal_signoff=not args.no_early_stop,
+        run_post_signoff_sensitivity=not args.skip_sensitivity,
+    )
+    _print_json(out)
+    return 0 if out.get("converged") else 1
+
+
+def _cmd_campaign(args: argparse.Namespace) -> int:
+    def _factory(spec: DesignSpec, bench_dir: Path, trial_dir: Path) -> Any:
+        return _make_live_spectre_eval_fn(
+            spec,
+            bench_dir,
+            trial_dir,
+            sim_mode=args.mode,
+            timeout=args.timeout,
+            profile=args.profile,
+        )
+
+    methods = [m.strip() for m in args.methods.split(",") if m.strip()]
+    summary = run_multi_trial_campaign(
+        args.benchmarks,
+        args.output_dir,
+        _factory,
+        methods=methods,
+        n_trials=args.n_trials,
+        max_evals=args.max_evals,
+        base_seed=args.seed,
+    )
+    _print_json(summary)
+    return 0
+
+
+def _cmd_analyze_campaign(args: argparse.Namespace) -> int:
+    trials = load_campaign_trials(args.campaign_summary)
+    out = generate_full_report(
+        trials,
+        args.output_dir,
+        reference_method=args.reference_method,
+    )
+    _print_json(
+        {
+            "ok": True,
+            "json_path": out["json_path"],
+            "markdown_path": out["markdown_path"],
+            "latex_path": out["latex_path"],
+            "plots": out["plots"],
+        }
+    )
     return 0
 
 
@@ -758,6 +928,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--params", required=True, help="JSON dict or k=v pairs of parameter overrides.")
     sp.add_argument("--rationale", required=True, help="Physical design rationale for this iteration.")
     sp.add_argument("--expected", default="", help="Expected metric change direction.")
+    sp.add_argument("--targeted-metric", default="", help="Primary metric targeted by this iteration.")
+    sp.add_argument("--t-llm-s", type=float, default=0.0, help="LLM latency in seconds for this iteration.")
+    sp.add_argument("--prompt-tokens", type=int, default=0)
+    sp.add_argument("--completion-tokens", type=int, default=0)
+    sp.add_argument("--cached-tokens", type=int, default=0)
+    sp.add_argument("--est-cost-usd", type=float, default=None)
     sp.add_argument("--phase", choices=["smoke", "physics", "sensitivity", "optimizer", "cdf_verify", "signoff"], default="physics")
     sp.add_argument("--mode", default="ax")
     sp.add_argument("--timeout", type=int, default=600)
@@ -802,6 +978,50 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("project_dir")
     sp.add_argument("--title", default=None)
     sp.set_defaults(func=_cmd_report)
+
+    # signoff
+    sp = sub.add_parser("signoff", help="Run nominal spec signoff and +/-5%% post-signoff width sensitivity check.")
+    sp.add_argument("project_dir")
+    sp.add_argument("--iter", type=int, default=None, help="Iteration id (defaults to best).")
+    sp.add_argument("--pct", type=float, default=5.0, help="Width perturbation percentage (default: 5.0).")
+    sp.add_argument("--mode", default="ax")
+    sp.add_argument("--timeout", type=int, default=600)
+    sp.add_argument("--title", default=None)
+    sp.add_argument("-p", "--profile", default=None)
+    sp.set_defaults(func=_cmd_signoff)
+
+    # baseline
+    sp = sub.add_parser("baseline", help="Run a baseline or ablation strategy under a fixed evaluation budget.")
+    sp.add_argument("project_dir")
+    sp.add_argument("--method", choices=list(STRATEGY_NAMES), default="random")
+    sp.add_argument("--max-evals", type=int, default=30)
+    sp.add_argument("--seed", type=int, default=42)
+    sp.add_argument("--no-early-stop", action="store_true")
+    sp.add_argument("--skip-sensitivity", action="store_true")
+    sp.add_argument("--mode", default="ax")
+    sp.add_argument("--timeout", type=int, default=600)
+    sp.add_argument("-p", "--profile", default=None)
+    sp.set_defaults(func=_cmd_baseline)
+
+    # campaign
+    sp = sub.add_parser("campaign", help="Run multi-trial closed-loop campaigns across benchmark directories.")
+    sp.add_argument("output_dir")
+    sp.add_argument("--benchmarks", nargs="+", required=True, help="One or more benchmark directories.")
+    sp.add_argument("--methods", default="physics_guided", help="Comma-separated strategy list.")
+    sp.add_argument("--n-trials", type=int, default=5)
+    sp.add_argument("--max-evals", type=int, default=35)
+    sp.add_argument("--seed", type=int, default=100)
+    sp.add_argument("--mode", default="ax")
+    sp.add_argument("--timeout", type=int, default=600)
+    sp.add_argument("-p", "--profile", default=None)
+    sp.set_defaults(func=_cmd_campaign)
+
+    # analyze-campaign
+    sp = sub.add_parser("analyze-campaign", help="Export Markdown/LaTeX statistical tables and plots from a campaign.")
+    sp.add_argument("campaign_summary", help="Path to campaign_summary.json.")
+    sp.add_argument("output_dir", help="Output directory for report.json, summary.md, summary.tex, and plots.")
+    sp.add_argument("--reference-method", default="physics_guided")
+    sp.set_defaults(func=_cmd_analyze_campaign)
 
     # backannotate
     sp = sub.add_parser("backannotate", help="Sync winning params to Virtuoso schematic with PDK CDF callbacks.")

@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import math
+import re
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -20,6 +21,7 @@ from analog_agent.schemas import (
     AnalysisDigest,
     DesignSpec,
     DeviceRoleSpec,
+    DiagnosticEntry,
     MetricExtractorSpec,
     SpecMargin,
     TransistorOP,
@@ -188,6 +190,21 @@ def extract_all_transistor_ops(
         cgg_f = _lookup_mos_field(op_data, cands, "cgg")
         if cgg_f is None:
             cgg_f = _lookup_mos_field(op_data, cands, "cggbo")
+        w_m = _lookup_mos_field(op_data, cands, "weff")
+        if w_m is None:
+            w_m = _lookup_mos_field(op_data, cands, "w")
+        l_m = _lookup_mos_field(op_data, cands, "leff")
+        if l_m is None:
+            l_m = _lookup_mos_field(op_data, cands, "l")
+        nf_f = _lookup_mos_field(op_data, cands, "nf")
+        m_f = _lookup_mos_field(op_data, cands, "m")
+        nf_int = int(round(nf_f)) if nf_f is not None and nf_f > 0 else None
+        m_int = int(round(m_f)) if m_f is not None and m_f > 0 else None
+        gate_area_um2 = (
+            w_m * l_m * float(m_int or 1) * 1e12
+            if (w_m is not None and l_m is not None and w_m > 0 and l_m > 0)
+            else None
+        )
 
         vov_v = (abs(vgs_v) - abs(vth_v)) if (vgs_v is not None and vth_v is not None) else None
         sat_margin_v = (abs(vds_v) - abs(vdsat_v)) if (vds_v is not None and vdsat_v is not None) else None
@@ -253,11 +270,264 @@ def extract_all_transistor_ops(
                 gm_over_id=gm_over_id,
                 intrinsic_gain=intrinsic_gain,
                 cgg_f=cgg_f,
+                w_m=w_m,
+                l_m=l_m,
+                nf=nf_int,
+                m=m_int,
+                gate_area_um2=gate_area_um2,
             )
         )
 
     min_sat = min(sat_margins) if sat_margins else None
     return transistors, min_sat, diagnostics
+
+
+_SUBCKT_PARAM_RE = re.compile(r"^\s*parameters\s+(.+)$")
+_MOS_INST_RE = re.compile(r"^\s*(M\w+)\s+\([^)]+\)\s+\S+\s+(.+)$", re.IGNORECASE)
+_KV_RE = re.compile(r"\b([A-Za-z_]\w*)\s*=\s*([^\s]+)")
+_ENG_TOKEN_RE = re.compile(r"\b(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)([afpnumkKMGTg])\b")
+_ENG_SCALES: dict[str, float] = {
+    "a": 1e-18,
+    "f": 1e-15,
+    "p": 1e-12,
+    "n": 1e-9,
+    "u": 1e-6,
+    "m": 1e-3,
+    "k": 1e3,
+    "K": 1e3,
+    "M": 1e6,
+    "G": 1e9,
+    "g": 1e9,
+    "T": 1e12,
+}
+_ENG_LITERAL_RE = re.compile(r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([afpnumkKMGTg])?\s*$")
+
+
+def _parse_eng_literal(text: str) -> float | None:
+    m = _ENG_LITERAL_RE.match(text)
+    if not m:
+        return None
+    mant = float(m.group(1))
+    sfx = m.group(2)
+    val = mant * (_ENG_SCALES[sfx] if sfx else 1.0)
+    return val if math.isfinite(val) else None
+
+
+def _eval_netlist_geom_expr(expr: str, env: Mapping[str, float]) -> float | None:
+    """Evaluate a Spectre geometry expression (e.g. 'w_unit*nf_ref', '250n', '12u')."""
+    lit = _parse_eng_literal(expr)
+    if lit is not None:
+        return lit
+
+    def _repl_eng(match: re.Match[str]) -> str:
+        val = _parse_eng_literal(match.group(0))
+        return repr(val) if val is not None else match.group(0)
+
+    normalized = _ENG_TOKEN_RE.sub(_repl_eng, expr)
+    return eval_metric_expr(normalized, env)
+
+
+def compute_total_gate_area_um2(
+    transistors: Sequence[TransistorOP],
+    spec: DesignSpec,
+    *,
+    params: Mapping[str, float] | None = None,
+    project_dir: str | Path | None = None,
+) -> float | None:
+    """Compute Total Active Gate Area (sum of W * L in um^2) across all MOSFETs.
+
+    Priority order:
+    1. Per-transistor PSF operating-point geometry (``TransistorOP.gate_area_um2``).
+    2. Parameterized DUT netlist MOS geometry (``spec.dut_netlist`` + ``params``).
+    3. ``spec.parameters[*].cdf_targets`` + ``params`` fallback.
+    """
+    op_areas = [t.gate_area_um2 for t in transistors if t.gate_area_um2 is not None]
+    if op_areas and (not transistors or len(op_areas) == len(transistors)):
+        return round(sum(op_areas), 6)
+
+    env: dict[str, float] = dict(spec.initial_params)
+    if params:
+        env.update({k: float(v) for k, v in params.items()})
+
+    # Try parsing DUT netlist for exact MOS W/L/m geometry
+    if project_dir is not None and spec.dut_netlist:
+        dut_path = Path(project_dir) / spec.dut_netlist
+        if dut_path.is_file():
+            dut_env: dict[str, float] = {}
+            mos_lines: list[tuple[str, dict[str, str]]] = []
+            for raw_line in dut_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = raw_line.split("//", 1)[0].strip()
+                if not line:
+                    continue
+                pm = _SUBCKT_PARAM_RE.match(line)
+                if pm:
+                    for k, v in _KV_RE.findall(pm.group(1)):
+                        val = _eval_netlist_geom_expr(v, dut_env)
+                        if val is not None:
+                            dut_env[k] = val
+                    continue
+                mm = _MOS_INST_RE.match(line)
+                if mm:
+                    inst_name = mm.group(1)
+                    kvs = dict(_KV_RE.findall(mm.group(2)))
+                    mos_lines.append((inst_name, kvs))
+            dut_env.update(env)
+            total_um2 = 0.0
+            found_any = False
+            for _inst_name, kvs in mos_lines:
+                w_expr = kvs.get("w") or kvs.get("W")
+                l_expr = kvs.get("l") or kvs.get("L")
+                if not w_expr or not l_expr:
+                    continue
+                w_val = _eval_netlist_geom_expr(w_expr, dut_env)
+                l_val = _eval_netlist_geom_expr(l_expr, dut_env)
+                m_val = _eval_netlist_geom_expr(kvs.get("m", "1"), dut_env) or 1.0
+                if w_val is not None and l_val is not None and w_val > 0 and l_val > 0:
+                    total_um2 += w_val * l_val * max(1.0, m_val) * 1e12
+                    found_any = True
+            if found_any:
+                return round(total_um2, 6)
+
+    # Fallback: resolve from cdf_targets + params
+    inst_geom: dict[str, dict[str, float]] = {}
+    for p in spec.parameters:
+        if p.name not in env:
+            continue
+        val = float(env[p.name])
+        for target in p.cdf_targets:
+            if ":" not in target:
+                continue
+            inst_part, key_part = target.split(":", 1)
+            inst_name = inst_part.split("@", 1)[0].strip()
+            if not inst_name.upper().startswith("M"):
+                continue
+            key = key_part.strip().lower()
+            inst_geom.setdefault(inst_name, {})[key] = val
+
+    if inst_geom:
+        total_um2 = 0.0
+        found_any = False
+        for g in inst_geom.values():
+            w_val = g.get("w") or g.get("wf")
+            l_val = g.get("l")
+            if w_val is None or l_val is None:
+                continue
+            nf_val = g.get("nf", 1.0)
+            m_val = g.get("m", 1.0)
+            # If nf is explicitly tuned alongside per-finger width (e.g., current mirror w_unit + nf), multiply by nf
+            eff_w = w_val * nf_val if ("nf" in g and "wf" not in g) else (w_val * nf_val if "wf" in g else w_val)
+            total_um2 += eff_w * l_val * max(1.0, m_val) * 1e12
+            found_any = True
+        if found_any:
+            return round(total_um2, 6)
+
+    if op_areas:
+        return round(sum(op_areas), 6)
+    return None
+
+
+def compute_svs(margins: Sequence[SpecMargin]) -> float:
+    """Compute Normalized Spec Violation Score (SVS): 0.0 iff all hard specs pass."""
+    return float(sum(m.normalized_violation for m in margins if m.hard))
+
+
+def build_structured_diagnostics(
+    transistors: Sequence[TransistorOP],
+    margins: Sequence[SpecMargin],
+    device_roles: Sequence[DeviceRoleSpec] = (),
+    *,
+    sim_ok: bool = True,
+    sim_errors: Sequence[str] = (),
+) -> list[DiagnosticEntry]:
+    """Emit structured diagnostics pinpointing off-region transistors and missed specs."""
+    entries: list[DiagnosticEntry] = []
+    if not sim_ok:
+        entries.append(
+            DiagnosticEntry(
+                kind="sim_failure",
+                severity="error",
+                target="spectre",
+                message="; ".join(sim_errors) if sim_errors else "Spectre simulation failed.",
+            )
+        )
+        return entries
+
+    role_map = {r.inst: r for r in device_roles}
+    for t in transistors:
+        role = role_map.get(t.inst) or role_map.get(t.inst.rsplit(".", 1)[-1])
+        exp_reg = t.expected_region or (role.expected_region if role else "saturation")
+        min_margin_req = (
+            role.min_sat_margin_v
+            if (role is not None and role.min_sat_margin_v is not None)
+            else (0.05 if exp_reg == "saturation" else None)
+        )
+        if t.region is not None and exp_reg != "any":
+            if exp_reg == "saturation" and t.region != 2:
+                entries.append(
+                    DiagnosticEntry(
+                        kind="transistor_region",
+                        severity="error",
+                        target=t.inst,
+                        message=(
+                            f"{t.inst} left saturation: in {t.region_name} (region={t.region}, "
+                            f"Vds={t.vds_v}, Vdsat={t.vdsat_v})."
+                        ),
+                        actual=(t.sat_margin_v * 1e3) if t.sat_margin_v is not None else None,
+                        expected="saturation",
+                        margin=(t.sat_margin_v * 1e3) if t.sat_margin_v is not None else None,
+                        unit="mV",
+                    )
+                )
+            elif exp_reg != "saturation" and t.region_name != exp_reg:
+                entries.append(
+                    DiagnosticEntry(
+                        kind="transistor_region",
+                        severity="error",
+                        target=t.inst,
+                        message=f"{t.inst} is in {t.region_name} (region={t.region}); expected {exp_reg}.",
+                        expected=exp_reg,
+                    )
+                )
+            elif (
+                exp_reg == "saturation"
+                and t.sat_margin_v is not None
+                and min_margin_req is not None
+                and t.sat_margin_v < min_margin_req
+            ):
+                entries.append(
+                    DiagnosticEntry(
+                        kind="sat_margin",
+                        severity="warning",
+                        target=t.inst,
+                        message=(
+                            f"{t.inst} saturation margin {t.sat_margin_v * 1e3:.1f} mV "
+                            f"< {min_margin_req * 1e3:.0f} mV."
+                        ),
+                        actual=t.sat_margin_v * 1e3,
+                        expected=min_margin_req * 1e3,
+                        margin=(t.sat_margin_v - min_margin_req) * 1e3,
+                        unit="mV",
+                    )
+                )
+
+    for m in margins:
+        if not m.passed:
+            actual_str = "missing" if m.actual is None else f"{m.actual:g}"
+            unit_suffix = f" {m.unit}" if m.unit else ""
+            entries.append(
+                DiagnosticEntry(
+                    kind="spec_violation",
+                    severity="error" if m.hard else "warning",
+                    target=m.metric,
+                    message=f"Spec '{m.metric} {m.op} {m.target:g}{unit_suffix}': actual={actual_str}.",
+                    actual=m.actual,
+                    expected=m.target,
+                    margin=m.margin,
+                    unit=m.unit,
+                )
+            )
+
+    return entries
 
 
 # ---------------------------------------------------------------------------
@@ -517,18 +787,19 @@ def evaluate_constraints(
             continue
 
         denom = max(abs(c.target), 1e-12)
+        fp_eps = 1e-12 * max(1.0, abs(c.target))
         if c.op == ">=":
             margin = actual - c.target
-            passed = actual >= c.target - c.tolerance
-            norm_viol = max(0.0, (c.target - actual) / denom)
+            passed = actual >= c.target - c.tolerance - fp_eps
+            norm_viol = 0.0 if passed else max(0.0, (c.target - actual) / denom)
         elif c.op == "<=":
             margin = c.target - actual
-            passed = actual <= c.target + c.tolerance
-            norm_viol = max(0.0, (actual - c.target) / denom)
+            passed = actual <= c.target + c.tolerance + fp_eps
+            norm_viol = 0.0 if passed else max(0.0, (actual - c.target) / denom)
         else:
             margin = c.tolerance - abs(actual - c.target)
-            passed = abs(actual - c.target) <= c.tolerance
-            norm_viol = max(0.0, (abs(actual - c.target) - c.tolerance) / denom)
+            passed = abs(actual - c.target) <= c.tolerance + fp_eps
+            norm_viol = 0.0 if passed else max(0.0, (abs(actual - c.target) - c.tolerance) / denom)
 
         if c.hard and not passed:
             all_hard_passed = False
@@ -579,7 +850,7 @@ def _run_one_extractor(
     kind = ext.kind
 
     if kind == "expr":
-        expr_str = str(opts.get("expr") or ext.signal)
+        expr_str = str(opts.get("expr") or opts.get("formula") or ext.signal)
         return eval_metric_expr(expr_str, current_metrics)
 
     if kind in ("dc_scalar", "dc_power_w"):
@@ -637,7 +908,8 @@ def _run_one_extractor(
             ref_idx = max(range(len(mag_db)), key=lambda i: mag_db[i])
 
         if kind == "ac_gain_db":
-            return mag_db[ref_idx]
+            gain_val = mag_db[ref_idx]
+            return -gain_val if opts.get("negate", False) else gain_val
 
         if kind == "ac_peaking_db":
             return max(0.0, max(mag_db[ref_idx:]) - mag_db[ref_idx])
@@ -784,6 +1056,8 @@ def analyze_generic_psf(
     sim_ok: bool = True,
     extra_metrics: Mapping[str, float | None] | None = None,
     extra_diagnostics: Sequence[str] = (),
+    params: Mapping[str, float] | None = None,
+    project_dir: str | Path | None = None,
 ) -> AnalysisDigest:
     """Universal PSF analyzer driven by ``spec.device_roles`` and ``spec.metric_extractors``."""
     from virtuoso_bridge.spectre.psf import read_psf_ascii
@@ -793,9 +1067,11 @@ def analyze_generic_psf(
             circuit_type=spec.circuit_type,
             sim_ok=False,
             all_hard_passed=False,
+            svs=1e6,
             total_violation=1e6,
             scalar_score=1e6,
             diagnostics=["Simulation failed (result.ok is False); metrics not extracted."],
+            structured_diagnostics=build_structured_diagnostics([], [], sim_ok=False),
         )
 
     raw_path = Path(raw_dir)
@@ -814,9 +1090,18 @@ def analyze_generic_psf(
     )
     diagnostics.extend(extra_diagnostics)
 
+    total_gate_area_um2 = compute_total_gate_area_um2(
+        transistors, spec, params=params, project_dir=project_dir
+    )
+    min_vds_margin_mv = (min_sat_margin_v * 1e3) if min_sat_margin_v is not None else None
+
     metrics: dict[str, float | None] = {}
     if min_sat_margin_v is not None:
         metrics["min_sat_margin_v"] = min_sat_margin_v
+    if min_vds_margin_mv is not None:
+        metrics["min_vds_margin_mv"] = min_vds_margin_mv
+    if total_gate_area_um2 is not None:
+        metrics["total_gate_area_um2"] = total_gate_area_um2
     if extra_metrics:
         metrics.update(extra_metrics)
 
@@ -827,6 +1112,10 @@ def analyze_generic_psf(
         metrics[ext.name] = _run_one_extractor(ext, psf_cache, raw_path, spec, metrics)
 
     margins, all_hard_passed, total_violation, scalar_score = evaluate_constraints(metrics, spec)
+    svs = compute_svs(margins)
+    structured_diagnostics = build_structured_diagnostics(
+        transistors, margins, spec.device_roles, sim_ok=True
+    )
     return AnalysisDigest(
         circuit_type=spec.circuit_type,
         sim_ok=True,
@@ -834,9 +1123,13 @@ def analyze_generic_psf(
         metrics=metrics,
         margins=margins,
         all_hard_passed=all_hard_passed,
+        svs=svs,
         total_violation=total_violation,
+        total_gate_area_um2=total_gate_area_um2,
+        min_vds_margin_mv=min_vds_margin_mv,
         scalar_score=scalar_score,
         diagnostics=diagnostics,
+        structured_diagnostics=structured_diagnostics,
     )
 
 
@@ -951,3 +1244,159 @@ def detect_pareto_conflicts(
                     "Add an orthogonal tuning knob or escalate circuit topology."
                 )
     return conflicts
+
+
+# ---------------------------------------------------------------------------
+# 6. First-Principles gm/Id & Small-Signal Physics-Guided Decision Heuristics
+# ---------------------------------------------------------------------------
+
+
+def _match_params_by_role(spec: DesignSpec, tokens: Sequence[str]) -> list[str]:
+    matched: list[str] = []
+    seen: set[str] = set()
+    for tok in tokens:
+        for p in spec.parameters:
+            if p.name not in seen and tok in p.name.lower():
+                seen.add(p.name)
+                matched.append(p.name)
+    return matched
+
+
+def generate_physics_guidance(
+    digest: AnalysisDigest,
+    spec: DesignSpec,
+    sensitivity_rows: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """Generate structured first-principles gm/Id and small-signal sizing recommendations."""
+    pareto = list(digest.pareto_conflicts)
+    if sensitivity_rows:
+        for msg in detect_pareto_conflicts(sensitivity_rows, digest.margins):
+            if msg not in pareto:
+                pareto.append(msg)
+
+    recommendations: list[dict[str, Any]] = []
+    primary_target = ""
+
+    # Priority 1: Operating-region legality (saturation margin / triode / cutoff)
+    off_region = [
+        d for d in digest.structured_diagnostics if d.kind in ("transistor_region", "sat_margin")
+    ]
+    if off_region:
+        primary_target = "min_sat_margin_v"
+        w_knobs = _match_params_by_role(spec, ("w_", "wf_", "w_unit"))
+        bias_knobs = _match_params_by_role(spec, ("v_b", "v_cas"))
+        sat_knobs = list(dict.fromkeys(bias_knobs + w_knobs))
+        for diag in off_region:
+            recommendations.append(
+                {
+                    "priority": 1,
+                    "target_metric": "min_sat_margin_v",
+                    "offending_instance": diag.target,
+                    "suggested_knobs": sat_knobs or [p.name for p in spec.parameters[:2]],
+                    "direction": +1,
+                    "physics_rule": (
+                        f"{diag.target} violates saturation ({diag.message}): re-center cascode/tail bias "
+                        "voltage or increase W (raise gm/Id, lower Vdsat = 2/(gm/Id)) to restore Vds - Vdsat >= 50 mV."
+                    ),
+                }
+            )
+
+    # Priority 2: Hard electrical spec violations ranked by normalized_violation
+    failed_margins = sorted(
+        [m for m in digest.margins if m.hard and not m.passed],
+        key=lambda m: m.normalized_violation,
+        reverse=True,
+    )
+    cat_by_metric = {c.metric: c.category for c in spec.constraints}
+
+    for m in failed_margins:
+        if not primary_target:
+            primary_target = m.metric
+        cat = cat_by_metric.get(m.metric) or "other"
+        knobs: list[str] = []
+        direction = +1
+        rule = ""
+
+        if cat in ("dc_gain", "output_resistance"):
+            knobs = _match_params_by_role(spec, ("l_", "r_fb", "w_in", "w_n_core"))
+            direction = +1
+            rule = (
+                f"{m.metric} below target ({m.actual} vs {m.target}): increase channel length L to boost "
+                "output resistance ro = 1/gds (intrinsic gain gm/gds), or widen input stage for higher gm."
+            )
+        elif cat == "ugbw":
+            knobs = _match_params_by_role(spec, ("w_in", "v_bn", "w_tail", "l_pk", "w_n_core", "l_"))
+            direction = +1
+            rule = (
+                f"{m.metric} below target ({m.actual} vs {m.target}): increase gm (widen input/core or raise "
+                "bias current) or shorten L / reduce compensation capacitance Cc to push dominant pole higher."
+            )
+        elif cat == "phase_margin":
+            knobs = _match_params_by_role(spec, ("c_c", "r_z", "w_out"))
+            direction = +1
+            rule = (
+                f"{m.metric} below target ({m.actual} vs {m.target}): increase Miller capacitance Cc, tune "
+                "nulling resistor Rz (~1/gm2) to cancel RHP zero, or increase stage-2 gm2 to push non-dominant pole."
+            )
+        elif cat == "power_ceiling":
+            knobs = _match_params_by_role(spec, ("v_bn", "v_bp", "w_tail", "w_out", "w_bsink", "w_pmir"))
+            direction = -1
+            rule = (
+                f"{m.metric} exceeds ceiling ({m.actual} vs {m.target}): reduce tail/output bias current "
+                "or narrow high-current stage widths while maintaining saturation margin."
+            )
+        elif cat in ("output_swing", "compliance_voltage"):
+            knobs = _match_params_by_role(spec, ("w_unit", "l_mir", "w_out", "w_in", "v_bp", "v_bn"))
+            direction = +1
+            rule = (
+                f"{m.metric} missed target ({m.actual} vs {m.target}): widen output/mirror devices to lower "
+                "Vov/Vdsat headroom, lengthen L to reduce finite-ro slope, and center quiescent Vout near VDD/2."
+            )
+        elif cat == "ratio_error":
+            knobs = _match_params_by_role(spec, ("l_mir", "nf_out", "nf_ref", "w_unit"))
+            direction = +1
+            rule = (
+                f"{m.metric} above target ({m.actual} vs {m.target}): lengthen L to suppress channel-length "
+                "modulation (lambda) and align nf_out/nf_ref to target_ratio."
+            )
+        else:
+            r_knobs = _match_params_by_role(spec, ("r_", "l_pk", "c_"))
+            knobs = r_knobs or [p.name for p in spec.parameters[:3]]
+            direction = +1 if m.op == ">=" else -1
+            rule = (
+                f"{m.metric} missed target ({m.actual} {m.op} {m.target}): perturb dominant sensitivity knobs "
+                "in the constraint-improving direction."
+            )
+
+        recommendations.append(
+            {
+                "priority": 2,
+                "target_metric": m.metric,
+                "category": cat,
+                "suggested_knobs": knobs or [p.name for p in spec.parameters[:2]],
+                "direction": direction,
+                "physics_rule": rule,
+            }
+        )
+
+    # Priority 3: All hard specs pass -> optimize FoM
+    if not primary_target:
+        primary_target = spec.objective_metric
+        recommendations.append(
+            {
+                "priority": 3,
+                "target_metric": spec.objective_metric,
+                "suggested_knobs": [p.name for p in spec.parameters],
+                "direction": -1 if spec.objective_sense == "min" else +1,
+                "physics_rule": (
+                    f"All nominal hard specs passed (SVS=0). Fine-tune {spec.objective_metric} "
+                    f"({spec.objective_sense}) while preserving saturation margin and active gate area."
+                ),
+            }
+        )
+
+    return {
+        "primary_target": primary_target,
+        "recommendations": recommendations,
+        "pareto_conflicts": pareto,
+    }

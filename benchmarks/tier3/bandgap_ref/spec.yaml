@@ -1,0 +1,215 @@
+project_name: tier3_bandgap_ref
+circuit_type: bandgap_reference
+tier: tier3
+tunable_dim_d: 8
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 6.0e-05
+target_ratio: 1.0
+v_out_nom_v: 0.6
+v_cas_bias_v: null
+temp_c: 27.0
+compliance_tol_pct: 5.0
+dut_netlist: netlist/dut/bandgap_ref.scs
+tb_netlists:
+  - netlist/tb/tb_bandgap_ref.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  temp_c: 27.0
+device_roles:
+  - inst: MN_A1
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Error-amp differential input 1
+  - inst: MN_A2
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Error-amp differential input 2
+  - inst: MP_A1
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Error-amp PMOS load 1
+  - inst: MP_A2
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Error-amp PMOS load 2
+  - inst: MN_TAIL
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Error-amp tail current source
+  - inst: MP_B1
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: BGR branch 1 PMOS mirror
+  - inst: MP_B2
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: BGR branch 2 PMOS mirror
+  - inst: MP_BOUT
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: BGR output PMOS mirror
+metric_extractors:
+  - name: v_ref_v
+    kind: dc_scalar
+    signal: vref
+  - name: v_ref_err_mv
+    kind: expr
+    options:
+      formula: abs(v_ref_v - 0.6) * 1e3
+  - name: psrr_db
+    kind: ac_gain_db
+    signal: vref
+    options:
+      negate: true
+  - name: p_dc_w
+    kind: dc_power_w
+    signal: V_VDD:p
+  - name: fom_bgr_power_uw
+    kind: expr
+    options:
+      formula: p_dc_w * 1e6
+custom_analyzer: null
+parameters:
+  - name: w_amp_in
+    min_val: 4.0e-07
+    max_val: 8.0e-05
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_A1:w
+      - MN_A2:w
+  - name: w_amp_ld
+    min_val: 4.0e-07
+    max_val: 8.0e-05
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_A1:w
+      - MP_A2:w
+  - name: w_pmir
+    min_val: 4.0e-07
+    max_val: 8.0e-05
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_B1:w
+      - MP_B2:w
+      - MP_BOUT:w
+  - name: l_mir
+    min_val: 1.2e-07
+    max_val: 4.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_B1:l
+      - MP_B2:l
+      - MP_BOUT:l
+  - name: r_ptat
+    min_val: 500.0
+    max_val: 100000.0
+    grid: 10.0
+    kind: float
+    unit: Ohm
+    cdf_targets:
+      - R_PTAT:r
+  - name: r_ctat
+    min_val: 2000.0
+    max_val: 500000.0
+    grid: 50.0
+    kind: float
+    unit: Ohm
+    cdf_targets:
+      - R_CTAT1:r
+      - R_CTAT2:r
+  - name: r_out
+    min_val: 2000.0
+    max_val: 500000.0
+    grid: 50.0
+    kind: float
+    unit: Ohm
+    cdf_targets:
+      - R_OUT:r
+  - name: v_bn
+    min_val: 0.25
+    max_val: 0.85
+    grid: 0.005
+    kind: float
+    unit: V
+    cdf_targets: []
+constraints:
+  - metric: v_ref_err_mv
+    op: <=
+    target: 10.0
+    weight: 3.0
+    hard: true
+    unit: mV
+    tolerance: 0.0
+    category: other
+  - metric: psrr_db
+    op: ">="
+    target: 40.0
+    weight: 1.5
+    hard: true
+    unit: dB
+    tolerance: 0.0
+    category: dc_gain
+  - metric: p_dc_w
+    op: <=
+    target: 0.00015
+    weight: 1.5
+    hard: true
+    unit: W
+    tolerance: 0.0
+    category: power_ceiling
+  - metric: min_sat_margin_v
+    op: ">="
+    target: 0.05
+    weight: 3.0
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: min_sat_margin
+objective_metric: fom_bgr_power_uw
+objective_sense: min
+fom_definition:
+  name: bgr_quiescent_power_uw
+  metric: fom_bgr_power_uw
+  sense: min
+  formula: p_dc_w * 1e6
+  unit: uW
+reference_baseline:
+  fom_ref: 72.0
+  area_ref_um2: 22.0
+  params:
+    w_amp_in: 8.0e-06
+    w_amp_ld: 8.0e-06
+    w_pmir: 1.0e-05
+    l_mir: 4.0e-07
+    r_ptat: 10000.0
+    r_ctat: 80000.0
+    r_out: 40000.0
+    v_bn: 0.5
+  metrics:
+    v_ref_v: 0.6
+    v_ref_err_mv: 2.5
+    psrr_db: 48.0
+    p_dc_w: 7.2e-05
+    min_sat_margin_v: 0.08
+    fom_bgr_power_uw: 72.0
+  notes: Hand-calculated 65nm-class sub-1V current-mode Banba BGR (nominal 27C, Vref=0.60V, Area=22.0um^2).
+initial_params:
+  w_amp_in: 8.0e-06
+  w_amp_ld: 8.0e-06
+  w_pmir: 1.0e-05
+  l_mir: 4.0e-07
+  r_ptat: 10000.0
+  r_ctat: 80000.0
+  r_out: 40000.0
+  v_bn: 0.5

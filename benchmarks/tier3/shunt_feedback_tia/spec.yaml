@@ -1,0 +1,211 @@
+project_name: tier3_shunt_feedback_tia
+circuit_type: shunt_feedback_tia
+tier: tier3
+tunable_dim_d: 9
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 0.0025
+target_ratio: 1.0
+v_out_nom_v: 0.6
+v_cas_bias_v: null
+temp_c: 27.0
+compliance_tol_pct: 5.0
+dut_netlist: netlist/dut/shunt_feedback_tia.scs
+tb_netlists:
+  - netlist/tb/tb_shunt_feedback_tia.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  c_pd: 1.5e-13
+  c_load: 1.0e-13
+  temp_c: 27.0
+device_roles:
+  - inst: MN_CORE
+    expected_region: saturation
+    min_sat_margin_v: 0.04
+    role_note: Inverter-TIA NMOS transconductance device
+  - inst: MP_CORE
+    expected_region: saturation
+    min_sat_margin_v: 0.04
+    role_note: Inverter-TIA PMOS transconductance device
+  - inst: MN_BUF
+    expected_region: saturation
+    min_sat_margin_v: 0.04
+    role_note: Source-follower output buffer NMOS
+  - inst: MN_BSINK
+    expected_region: saturation
+    min_sat_margin_v: 0.04
+    role_note: Output buffer current-sink NMOS
+metric_extractors:
+  - name: zt_db_ohm
+    kind: ac_gain_db
+    signal: vout
+  - name: bw_3db_hz
+    kind: ac_bw_3db_hz
+    signal: vout
+  - name: peaking_db
+    kind: ac_peaking_db
+    signal: vout
+  - name: p_dc_w
+    kind: dc_power_w
+    signal: V_VDD:p
+  - name: fom_tia_gbw_per_mw
+    kind: expr
+    options:
+      formula: ((10 ** (zt_db_ohm / 20.0)) * (bw_3db_hz / 1e9)) / max(p_dc_w * 1e3, 1e-6)
+custom_analyzer: null
+parameters:
+  - name: w_n_core
+    min_val: 4.0e-07
+    max_val: 1.2e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_CORE:w
+  - name: w_p_core
+    min_val: 4.0e-07
+    max_val: 1.2e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_CORE:w
+  - name: l_core
+    min_val: 6.0e-08
+    max_val: 5.0e-07
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_CORE:l
+      - MP_CORE:l
+  - name: r_fb
+    min_val: 100.0
+    max_val: 20000.0
+    grid: 10.0
+    kind: float
+    unit: Ohm
+    cdf_targets:
+      - R_FB:r
+  - name: l_pk
+    min_val: 1.0e-10
+    max_val: 1.0e-08
+    grid: 5.0e-11
+    kind: float
+    unit: H
+    cdf_targets:
+      - L_PK:l
+  - name: w_buf
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_BUF:w
+  - name: w_bsink
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_BSINK:w
+  - name: l_buf
+    min_val: 6.0e-08
+    max_val: 1.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_BUF:l
+      - MN_BSINK:l
+  - name: v_bbuf
+    min_val: 0.25
+    max_val: 0.9
+    grid: 0.005
+    kind: float
+    unit: V
+    cdf_targets: []
+constraints:
+  - metric: zt_db_ohm
+    op: ">="
+    target: 58.0
+    weight: 2.0
+    hard: true
+    unit: dBOhm
+    tolerance: 0.0
+    category: dc_gain
+  - metric: bw_3db_hz
+    op: ">="
+    target: 5000000000.0
+    weight: 2.0
+    hard: true
+    unit: Hz
+    tolerance: 0.0
+    category: ugbw
+  - metric: peaking_db
+    op: <=
+    target: 1.5
+    weight: 1.5
+    hard: true
+    unit: dB
+    tolerance: 0.0
+    category: other
+  - metric: p_dc_w
+    op: <=
+    target: 0.006
+    weight: 1.5
+    hard: true
+    unit: W
+    tolerance: 0.0
+    category: power_ceiling
+  - metric: min_sat_margin_v
+    op: ">="
+    target: 0.04
+    weight: 3.0
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: min_sat_margin
+objective_metric: fom_tia_gbw_per_mw
+objective_sense: max
+fom_definition:
+  name: tia_zt_bw_per_mw
+  metric: fom_tia_gbw_per_mw
+  sense: max
+  formula: (10**(zt_db_ohm/20) * bw_3db_hz/1e9) / (p_dc_w * 1e3)
+  unit: Ohm*GHz/mW
+reference_baseline:
+  fom_ref: 1500.0
+  area_ref_um2: 7.5
+  params:
+    w_n_core: 2.4e-05
+    w_p_core: 3.6e-05
+    l_core: 6.5e-08
+    r_fb: 1200.0
+    l_pk: 1.5e-09
+    w_buf: 2.0e-05
+    w_bsink: 1.6e-05
+    l_buf: 1.0e-07
+    v_bbuf: 0.55
+  metrics:
+    zt_db_ohm: 60.0
+    bw_3db_hz: 6000000000.0
+    peaking_db: 0.8
+    p_dc_w: 0.004
+    min_sat_margin_v: 0.08
+    fom_tia_gbw_per_mw: 1500.0
+  notes: Hand-calculated 65nm-class shunt-feedback inverter TIA + SF buffer (nominal 27C, Cpd=150fF, Area=7.50um^2).
+initial_params:
+  w_n_core: 2.4e-05
+  w_p_core: 3.6e-05
+  l_core: 6.5e-08
+  r_fb: 1200.0
+  l_pk: 1.5e-09
+  w_buf: 2.0e-05
+  w_bsink: 1.6e-05
+  l_buf: 1.0e-07
+  v_bbuf: 0.55

@@ -1,9 +1,30 @@
 # Analog Circuit Benchmarks
 
-Store versioned, clean circuit specifications (`spec.yaml`) and parameterized Spectre testbenches (`dut.scs`, `tb.scs`) here, organized by complexity tier:
+Store versioned, clean **nominal** circuit specifications (`spec.yaml`) and parameterized Spectre testbenches here, organized by complexity tier (6–8 circuits total, nominal spec convergence only—no PVT corner sweeps):
 
-- `tier1/` — Basic building blocks (2T / cascode current mirror, common-source stage, differential pair)
-- `tier2/` — Core op-amps & comparators (5T OTA, two-stage Miller op-amp, StrongARM comparator)
-- `tier3/` — High-speed / wideband & multi-stage systems (10G optical RX TIA + limiting amplifier, bandgap reference)
+- `tier1/` — Foundational blocks (2–3 circuits): Current Mirror (`current_mirror/`), Common-Source Amplifier (`common_source/`), Differential Pair (`diff_pair/`).
+- `tier2/` — Multi-stage amplifiers (2–3 circuits): Two-Stage Miller Op-Amp (`miller_opamp/`), Telescopic Cascode OTA (`telescopic_ota/`), Folded Cascode OTA (`folded_cascode_ota/`).
+- `tier3/` — Specialized / multi-constraint blocks (1–2 circuits): Bandgap Voltage Reference (`bandgap_ref/`), Shunt-Feedback TIA (`shunt_feedback_tia/`).
+
+## Standardized Benchmark Layout
+
+Every benchmark directory under `benchmarks/<tier>/<circuit>/` follows the exact same structure:
+
+```text
+<circuit>/
+├── spec.yaml                  # Validated against analog_agent.schemas.DesignSpec
+└── netlist/
+    ├── dut/<circuit>.scs      # Clean subcircuit only (no supplies, analyses, or saves)
+    ├── tb/tb_<circuit>.scs    # Supplies, stimuli, analyses, and save=selected probes
+    └── runs/run_base.scs      # Top-level parameters, placeholder model/includes, DUT+TB includes
+```
+
+### Required `spec.yaml` Metadata
+- `tier`: `"tier1" | "tier2" | "tier3"`
+- `tunable_dim_d`: integer tunable parameter count $D$ (validated against `len(parameters)`)
+- `nominal_only`: `true` (nominal 27 °C spec convergence; no PVT corner sweeps)
+- `fom_definition`: explicit Figure-of-Merit (`name`, `metric`, `sense`, `formula`, `unit`)
+- `reference_baseline`: textbook/hand-calculated reference sizing (`fom_ref`, `area_ref_um2`, `params`, `metrics`, `notes`)
+- `constraints`: explicit nominal constraints (DC gain, UGBW, phase margin, power ceiling, output swing, minimum saturation margin, etc.)
 
 > **Rule:** Never commit raw Spectre outputs (`.raw`, `.psf`, `.log`, `.out`, waveforms, plots) or proprietary PDK model files here. Live optimization runs belong in gitignored `optimization/`.

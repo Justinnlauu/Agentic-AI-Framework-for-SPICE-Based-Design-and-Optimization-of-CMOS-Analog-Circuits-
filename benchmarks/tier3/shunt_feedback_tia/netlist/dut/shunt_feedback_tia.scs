@@ -1,0 +1,11 @@
+// Curated DUT subcircuit: Wideband Shunt-Feedback CMOS TIA with Peaking Inductor & SF Buffer (Tier 3 benchmark)
+// MOS terminal order: D G S B (drain gate source bulk/body)
+subckt shunt_feedback_tia (iin vout vbbuf vdd vss)
+parameters w_n_core=24u w_p_core=36u l_core=65n r_fb=1.2k l_pk=1.5n w_buf=20u w_bsink=16u l_buf=100n
+    MN_CORE (n_core iin vss vss) nch w=w_n_core l=l_core nf=8 m=1
+    MP_CORE (n_core iin vdd vdd) pch w=w_p_core l=l_core nf=12 m=1
+    R_FB (iin n_fb) resistor r=r_fb
+    L_PK (n_fb n_core) inductor l=l_pk
+    MN_BUF (vdd n_core vout vss) nch w=w_buf l=l_buf nf=8 m=1
+    MN_BSINK (vout vbbuf vss vss) nch w=w_bsink l=l_buf nf=8 m=1
+ends shunt_feedback_tia

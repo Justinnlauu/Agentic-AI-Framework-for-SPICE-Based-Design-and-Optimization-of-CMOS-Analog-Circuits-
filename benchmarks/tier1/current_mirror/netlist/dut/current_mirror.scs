@@ -1,0 +1,7 @@
+// Curated DUT subcircuit: 2-transistor CMOS current mirror (Tier 1 benchmark)
+// MOS terminal order: D G S B (drain gate source bulk/body)
+subckt current_mirror (iref iout vss)
+parameters w_unit=2u l_mir=200n nf_ref=2 nf_out=2
+    M_REF (iref iref vss vss) nch w=w_unit*nf_ref l=l_mir nf=nf_ref m=1
+    M_OUT (iout iref vss vss) nch w=w_unit*nf_out l=l_mir nf=nf_out m=1
+ends current_mirror

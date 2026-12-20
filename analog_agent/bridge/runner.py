@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import re
 import shutil
+import time
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from types import SimpleNamespace
+from typing import Any, Callable, Mapping, Sequence
 
 from analog_agent.circuits.current_mirror import analyze_current_mirror
 from analog_agent.analysis.metrics import (
@@ -55,6 +57,8 @@ def render_run_deck(
     Returns ``(run_deck_path, local_include_files, sha256_hex)``.
     """
     src = Path(template_path).resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"Spectre run deck template not found: {src}")
     dest_dir = Path(out_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
@@ -67,10 +71,11 @@ def render_run_deck(
     rendered_lines: list[str] = []
     staged_includes: list[Path] = []
     seen_includes: set[str] = set()
+    in_params_block = False
 
     for line in raw_text.splitlines():
         stripped = line.lstrip()
-        if stripped.startswith("parameters "):
+        if stripped.startswith("parameters ") or in_params_block:
             updated = line
             for name, val in merged_vars.items():
                 formatted = _format_param_value(val, spec_map.get(name))
@@ -80,6 +85,7 @@ def render_run_deck(
                     updated,
                 )
             rendered_lines.append(updated)
+            in_params_block = updated.rstrip().endswith("\\")
             continue
 
         inc_match = _INCLUDE_RE.match(line)
@@ -119,6 +125,7 @@ def analyze_circuit_raw(
     *,
     sim_ok: bool = True,
     project_dir: str | Path | None = None,
+    params: Mapping[str, float] | None = None,
 ) -> AnalysisDigest:
     """Dispatch PSF analysis to custom ``measure.py``, current-mirror analyzer, or generic PSF toolkit."""
     proj_path = Path(project_dir) if project_dir is not None else None
@@ -142,9 +149,13 @@ def analyze_circuit_raw(
         spec.circuit_type in ("current_mirror_2t", "current_mirror_cascode")
         and not spec.metric_extractors
     ):
-        return analyze_current_mirror(raw_dir, spec, sim_ok=sim_ok)
+        return analyze_current_mirror(
+            raw_dir, spec, sim_ok=sim_ok, params=params, project_dir=proj_path
+        )
 
-    return analyze_generic_psf(raw_dir, spec, sim_ok=sim_ok)
+    return analyze_generic_psf(
+        raw_dir, spec, sim_ok=sim_ok, params=params, project_dir=proj_path
+    )
 
 
 def evaluate_point(
@@ -160,6 +171,7 @@ def evaluate_point(
     """Render deck, run Spectre once, analyze PSF output, and return full results."""
     from virtuoso_bridge.spectre.runner import spectre_mode_args
 
+    t_bridge_start = time.perf_counter()
     proj_dir = Path(project_dir) if project_dir is not None else _infer_project_dir(template_path)
     snapped = snap_params(params, spec.parameters)
     deck_path, include_files, sha256 = render_run_deck(
@@ -173,17 +185,122 @@ def evaluate_point(
     run_params: dict[str, Any] = {"spectre_args": spectre_mode_args(sim_mode)}
     if include_files:
         run_params["include_files"] = [str(p) for p in include_files]
+    t_render_s = time.perf_counter() - t_bridge_start
 
-    sim_result = sim.run_simulation(str(deck_path), run_params)
-    raw_dir = (sim_result.metadata or {}).get("output_dir")
-    if sim_result.ok and raw_dir:
-        digest = analyze_circuit_raw(raw_dir, spec, sim_ok=True, project_dir=proj_dir)
+    t_sim_start = time.perf_counter()
+    try:
+        sim_result = sim.run_simulation(str(deck_path), run_params)
+    except Exception as exc:
+        sim_result = SimpleNamespace(
+            ok=False,
+            errors=[f"Simulator exception: {exc}"],
+            metadata={},
+        )
+    t_spectre_s = time.perf_counter() - t_sim_start
+
+    t_analyze_start = time.perf_counter()
+    raw_dir = (getattr(sim_result, "metadata", None) or {}).get("output_dir")
+    if getattr(sim_result, "ok", False) and raw_dir:
+        digest = analyze_circuit_raw(
+            raw_dir, spec, sim_ok=True, project_dir=proj_dir, params=snapped
+        )
     else:
-        digest = analyze_circuit_raw(run_dir, spec, sim_ok=False, project_dir=proj_dir)
-        if sim_result.errors:
-            digest.diagnostics.extend(sim_result.errors[:5])
+        digest = analyze_circuit_raw(
+            run_dir, spec, sim_ok=False, project_dir=proj_dir, params=snapped
+        )
+        errs = getattr(sim_result, "errors", None) or []
+        if errs:
+            digest.diagnostics.extend(errs[:5])
+    t_bridge_s = t_render_s + (time.perf_counter() - t_analyze_start)
+    digest.t_spectre_s = round(t_spectre_s, 6)
+    digest.t_bridge_s = round(t_bridge_s, 6)
+    if isinstance(getattr(sim_result, "metadata", None), dict):
+        sim_result.metadata.setdefault("t_spectre_s", digest.t_spectre_s)
+        sim_result.metadata.setdefault("t_bridge_s", digest.t_bridge_s)
 
     return sim_result, digest, sha256, deck_path
+
+
+def evaluate_batch(
+    sim: Any,
+    template_path: str | Path,
+    spec: DesignSpec,
+    param_list: Sequence[Mapping[str, float]],
+    batch_dir: str | Path,
+    *,
+    max_workers: int = 4,
+    sim_mode: str = "ax",
+    project_dir: str | Path | None = None,
+) -> list[tuple[Any, AnalysisDigest, str, Path]]:
+    """Hands-free batch Spectre evaluation over multiple parameter points."""
+    from virtuoso_bridge.spectre.runner import spectre_mode_args
+
+    if not param_list:
+        return []
+
+    proj_dir = Path(project_dir) if project_dir is not None else _infer_project_dir(template_path)
+    base_dir = Path(batch_dir)
+    base_dir.mkdir(parents=True, exist_ok=True)
+    mode_args = spectre_mode_args(sim_mode)
+
+    staged: list[tuple[dict[str, float], Path, str, dict[str, Any], float]] = []
+    for idx, raw_p in enumerate(param_list):
+        t0 = time.perf_counter()
+        snapped = snap_params(raw_p, spec.parameters)
+        pt_dir = base_dir / f"pt_{idx:03d}"
+        deck_path, inc_files, sha = render_run_deck(
+            template_path,
+            snapped,
+            spec.parameters,
+            pt_dir,
+            extra_vars=spec.testbench_vars,
+        )
+        run_params: dict[str, Any] = {"spectre_args": list(mode_args)}
+        if inc_files:
+            run_params["include_files"] = [str(p) for p in inc_files]
+        staged.append((snapped, deck_path, sha, run_params, time.perf_counter() - t0))
+
+    tasks = [(deck_path, run_params) for _s, deck_path, _sha, run_params, _tr in staged]
+    t_sim_start = time.perf_counter()
+    if hasattr(sim, "run_parallel") and max_workers > 1 and len(tasks) > 1:
+        try:
+            sim_results = sim.run_parallel(tasks, max_workers=max(1, min(max_workers, len(tasks))))
+        except Exception as exc:
+            sim_results = [
+                SimpleNamespace(ok=False, errors=[f"Batch simulator exception: {exc}"], metadata={})
+                for _ in tasks
+            ]
+    else:
+        sim_results = []
+        for deck_path, run_params in tasks:
+            try:
+                sim_results.append(sim.run_simulation(str(deck_path), run_params))
+            except Exception as exc:
+                sim_results.append(
+                    SimpleNamespace(ok=False, errors=[f"Simulator exception: {exc}"], metadata={})
+                )
+    per_pt_sim_s = (time.perf_counter() - t_sim_start) / max(1, len(tasks))
+
+    outputs: list[tuple[Any, AnalysisDigest, str, Path]] = []
+    for sim_res, (snapped, deck_path, sha, _rp, t_render_s) in zip(sim_results, staged):
+        t_an = time.perf_counter()
+        raw_dir = (getattr(sim_res, "metadata", None) or {}).get("output_dir")
+        if getattr(sim_res, "ok", False) and raw_dir:
+            digest = analyze_circuit_raw(
+                raw_dir, spec, sim_ok=True, project_dir=proj_dir, params=snapped
+            )
+        else:
+            digest = analyze_circuit_raw(
+                deck_path.parent, spec, sim_ok=False, project_dir=proj_dir, params=snapped
+            )
+            errs = getattr(sim_res, "errors", None) or []
+            if errs:
+                digest.diagnostics.extend(errs[:5])
+        digest.t_spectre_s = round(per_pt_sim_s, 6)
+        digest.t_bridge_s = round(t_render_s + (time.perf_counter() - t_an), 6)
+        outputs.append((sim_res, digest, sha, deck_path))
+
+    return outputs
 
 
 def build_perturbation_points(

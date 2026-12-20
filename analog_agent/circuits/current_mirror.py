@@ -12,9 +12,12 @@ from analog_agent.schemas import (
     MOS_REGION_NAMES,
     AnalysisDigest,
     DesignSpec,
+    DeviceRoleSpec,
+    FoMDefinition,
     ParameterSpec,
     PDKDeviceProfile,
     PDKProfile,
+    ReferenceBaseline,
     SpecConstraint,
     SpecMargin,
     TransistorOP,
@@ -123,17 +126,58 @@ def default_current_mirror_spec(
 
     r_out_target = 100e3 if circuit_type == "current_mirror_2t" else 2e6
     v_comp_target = 0.30 if circuit_type == "current_mirror_2t" else 0.45
+    p_dc_nom_w = vdd_v * i_ref_a * (1.0 + target_ratio)
+    p_dc_ceiling_w = round(p_dc_nom_w * 1.25, 9)
+
+    nf_total = initial["nf_ref"] + initial["nf_out"]
+    area_ref_um2 = nf_total * initial["w_unit"] * initial["l_mir"] * 1e12
+    device_roles = [
+        DeviceRoleSpec(inst="M_REF", expected_region="saturation", min_sat_margin_v=0.05, role_note="Diode-connected reference mirror device"),
+        DeviceRoleSpec(inst="M_OUT", expected_region="saturation", min_sat_margin_v=0.05, role_note="Output current mirror device"),
+    ]
+    if circuit_type == "current_mirror_cascode":
+        area_ref_um2 += nf_total * initial["w_cas"] * initial["l_cas"] * 1e12
+        device_roles.extend([
+            DeviceRoleSpec(inst="M_CAS_REF", expected_region="saturation", min_sat_margin_v=0.05, role_note="Reference-branch cascode device"),
+            DeviceRoleSpec(inst="M_CAS_OUT", expected_region="saturation", min_sat_margin_v=0.05, role_note="Output-branch cascode device"),
+        ])
+
+    fom_ref_v = 0.25 if circuit_type == "current_mirror_2t" else 0.40
+    fom_def = FoMDefinition(
+        name="compliance_headroom_v",
+        metric="v_out_min_v",
+        sense="min",
+        formula="v_out_min_v",
+        unit="V",
+    )
+    ref_baseline = ReferenceBaseline(
+        fom_ref=fom_ref_v,
+        area_ref_um2=round(area_ref_um2, 6),
+        params=dict(initial),
+        metrics={
+            "ratio_error_pct": 1.5,
+            "r_out_dc_ohm": r_out_target,
+            "v_out_min_v": fom_ref_v,
+            "p_dc_w": round(p_dc_nom_w, 9),
+            "min_sat_margin_v": 0.08,
+        },
+        notes="Hand-calculated 65nm-class textbook sizing baseline (nominal 27C, Vov~150mV, L=200nm).",
+    )
 
     constraints = [
-        SpecConstraint(metric="ratio_error_pct", op="<=", target=2.0, weight=2.0, hard=True, unit="%"),
-        SpecConstraint(metric="r_out_dc_ohm", op=">=", target=r_out_target, weight=1.5, hard=True, unit="Ohm"),
-        SpecConstraint(metric="v_out_min_v", op="<=", target=v_comp_target, weight=1.5, hard=True, unit="V"),
-        SpecConstraint(metric="min_sat_margin_v", op=">=", target=0.05, weight=3.0, hard=True, unit="V"),
+        SpecConstraint(metric="ratio_error_pct", op="<=", target=2.0, weight=2.0, hard=True, unit="%", category="ratio_error"),
+        SpecConstraint(metric="r_out_dc_ohm", op=">=", target=r_out_target, weight=1.5, hard=True, unit="Ohm", category="output_resistance"),
+        SpecConstraint(metric="v_out_min_v", op="<=", target=v_comp_target, weight=1.5, hard=True, unit="V", category="output_swing"),
+        SpecConstraint(metric="p_dc_w", op="<=", target=p_dc_ceiling_w, weight=1.0, hard=True, unit="W", category="power_ceiling"),
+        SpecConstraint(metric="min_sat_margin_v", op=">=", target=0.05, weight=3.0, hard=True, unit="V", category="min_sat_margin"),
     ]
 
     return DesignSpec(
         project_name=project_name,
         circuit_type=circuit_type,  # type: ignore[arg-type]
+        tier="tier1",
+        tunable_dim_d=len(params),
+        nominal_only=True,
         polarity=polarity,  # type: ignore[arg-type]
         vdd_v=vdd_v,
         i_ref_a=i_ref_a,
@@ -142,10 +186,16 @@ def default_current_mirror_spec(
         v_cas_bias_v=initial.get("v_cas"),
         temp_c=27.0,
         compliance_tol_pct=5.0,
+        dut_netlist="netlist/dut/current_mirror.scs",
+        tb_netlists=["netlist/tb/tb_current_mirror.scs"],
+        run_netlist="netlist/runs/run_base.scs",
+        device_roles=device_roles,
         parameters=params,
         constraints=constraints,
         objective_metric="v_out_min_v",
         objective_sense="min",
+        fom_definition=fom_def,
+        reference_baseline=ref_baseline,
         initial_params=initial,
     )
 
@@ -581,18 +631,19 @@ def _evaluate_constraints(
             continue
 
         denom = max(abs(c.target), 1e-12)
+        fp_eps = 1e-12 * max(1.0, abs(c.target))
         if c.op == ">=":
             margin = actual - c.target
-            passed = actual >= c.target - c.tolerance
-            norm_viol = max(0.0, (c.target - actual) / denom)
+            passed = actual >= c.target - c.tolerance - fp_eps
+            norm_viol = 0.0 if passed else max(0.0, (c.target - actual) / denom)
         elif c.op == "<=":
             margin = c.target - actual
-            passed = actual <= c.target + c.tolerance
-            norm_viol = max(0.0, (actual - c.target) / denom)
+            passed = actual <= c.target + c.tolerance + fp_eps
+            norm_viol = 0.0 if passed else max(0.0, (actual - c.target) / denom)
         else:
             margin = c.tolerance - abs(actual - c.target)
-            passed = abs(actual - c.target) <= c.tolerance
-            norm_viol = max(0.0, (abs(actual - c.target) - c.tolerance) / denom)
+            passed = abs(actual - c.target) <= c.tolerance + fp_eps
+            norm_viol = 0.0 if passed else max(0.0, (abs(actual - c.target) - c.tolerance) / denom)
 
         if c.hard and not passed:
             all_hard_passed = False
@@ -627,8 +678,15 @@ def analyze_current_mirror(
     spec: DesignSpec,
     *,
     sim_ok: bool = True,
+    params: Mapping[str, float] | None = None,
+    project_dir: str | Path | None = None,
 ) -> AnalysisDigest:
     """Deterministically extract DC OP, sweep compliance/r_out, and AC Z_out from PSF ASCII."""
+    from analog_agent.analysis.metrics import (
+        build_structured_diagnostics,
+        compute_svs,
+        compute_total_gate_area_um2,
+    )
     from virtuoso_bridge.spectre.psf import frequency_hz, read_psf_ascii, scalar, vector
 
     diagnostics: list[str] = []
@@ -637,9 +695,11 @@ def analyze_current_mirror(
             circuit_type=spec.circuit_type,
             sim_ok=False,
             all_hard_passed=False,
+            svs=1e6,
             total_violation=1e6,
             scalar_score=1e6,
             diagnostics=["Simulation failed (result.ok is False); metrics not extracted."],
+            structured_diagnostics=build_structured_diagnostics([], [], sim_ok=False),
         )
 
     raw_path = Path(raw_dir)
@@ -784,6 +844,11 @@ def analyze_current_mirror(
     if r_out_dc_ohm is None and r_out_ac_ohm is not None:
         r_out_dc_ohm = r_out_ac_ohm
 
+    total_gate_area_um2 = compute_total_gate_area_um2(
+        transistors, spec, params=params, project_dir=project_dir
+    )
+    min_vds_margin_mv = (min_sat_margin_v * 1e3) if min_sat_margin_v is not None else None
+
     metrics: dict[str, float | None] = {
         "i_ref_a": i_ref_actual_a,
         "i_out_nom_a": i_out_nom_a,
@@ -796,9 +861,15 @@ def analyze_current_mirror(
         "c_out_f": c_out_f,
         "p_dc_w": p_dc_w,
         "min_sat_margin_v": min_sat_margin_v,
+        "min_vds_margin_mv": min_vds_margin_mv,
+        "total_gate_area_um2": total_gate_area_um2,
     }
 
     margins, all_hard_passed, total_violation, scalar_score = _evaluate_constraints(metrics, spec)
+    svs = compute_svs(margins)
+    structured_diagnostics = build_structured_diagnostics(
+        transistors, margins, spec.device_roles, sim_ok=True
+    )
 
     # Topology escalation diagnostic for 2T mirrors hitting high-r_out + low-V_out_min wall
     if spec.circuit_type == "current_mirror_2t" and not all_hard_passed:
@@ -818,7 +889,11 @@ def analyze_current_mirror(
         metrics=metrics,
         margins=margins,
         all_hard_passed=all_hard_passed,
+        svs=svs,
         total_violation=total_violation,
+        total_gate_area_um2=total_gate_area_um2,
+        min_vds_margin_mv=min_vds_margin_mv,
         scalar_score=scalar_score,
         diagnostics=diagnostics,
+        structured_diagnostics=structured_diagnostics,
     )

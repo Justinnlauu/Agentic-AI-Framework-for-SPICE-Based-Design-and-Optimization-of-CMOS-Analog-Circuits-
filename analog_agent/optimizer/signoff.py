@@ -12,13 +12,153 @@ import html
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Callable, Mapping
 from urllib.parse import quote
+
+from analog_agent.bridge.pdk import snap_params
+from analog_agent.schemas import AnalysisDigest, DesignSpec, NominalSignoffResult
 
 BASE = Path(__file__).resolve().parents[2]  # repo root
 REPO = BASE
 PREVIEW = REPO / "preview"
 STATE = PREVIEW / "data" / "signoff_state.json"
 NOTELOG = PREVIEW / "data" / "errors.jsonl"
+
+
+def is_nominal_signoff_met(digest: AnalysisDigest, spec: DesignSpec) -> bool:
+    """Return True iff nominal convergence criteria hold (svs == 0 and min saturation margin passes)."""
+    if not digest.sim_ok or not digest.all_hard_passed:
+        return False
+    if digest.svs > 1e-12:
+        return False
+    # Explicitly verify saturation margin against spec constraints or device_roles
+    sat_req_v: float | None = None
+    for c in spec.constraints:
+        if c.metric == "min_sat_margin_v" and c.hard:
+            sat_req_v = c.target
+            break
+    if sat_req_v is None:
+        role_margins = [
+            r.min_sat_margin_v
+            for r in spec.device_roles
+            if r.expected_region == "saturation" and r.min_sat_margin_v is not None
+        ]
+        if role_margins:
+            sat_req_v = min(role_margins)
+    if sat_req_v is not None and digest.min_vds_margin_mv is not None:
+        if digest.min_vds_margin_mv + 1e-9 < sat_req_v * 1e3:
+            return False
+    return True
+
+
+def identify_width_parameters(spec: DesignSpec) -> list[str]:
+    """Identify tunable MOSFET width parameters in *spec* for ±5% sensitivity perturbation."""
+    width_params: list[str] = []
+    for p in spec.parameters:
+        is_width = False
+        for target in p.cdf_targets:
+            if ":" not in target:
+                continue
+            inst, key = target.split(":", 1)
+            inst_clean = inst.split("@", 1)[0].strip().upper()
+            key_clean = key.strip().lower()
+            if inst_clean.startswith("M") and key_clean in ("w", "wf"):
+                is_width = True
+                break
+        if not is_width and p.name.lower().startswith(("w_", "wf_")):
+            is_width = True
+        if is_width:
+            width_params.append(p.name)
+    return width_params
+
+
+def build_width_perturbation_params(
+    params: Mapping[str, float],
+    spec: DesignSpec,
+    *,
+    pct: float = 5.0,
+) -> tuple[dict[str, float], dict[str, float], list[str]]:
+    """Create grid-snapped +pct% and -pct% width-perturbed parameter dictionaries."""
+    snapped_nom = snap_params(params, spec.parameters)
+    width_names = identify_width_parameters(spec)
+    scale_plus = 1.0 + pct / 100.0
+    scale_minus = 1.0 - pct / 100.0
+
+    raw_plus = dict(snapped_nom)
+    raw_minus = dict(snapped_nom)
+    for name in width_names:
+        if name in snapped_nom:
+            raw_plus[name] = snapped_nom[name] * scale_plus
+            raw_minus[name] = snapped_nom[name] * scale_minus
+
+    return (
+        snap_params(raw_plus, spec.parameters),
+        snap_params(raw_minus, spec.parameters),
+        width_names,
+    )
+
+
+def run_nominal_signoff_sensitivity(
+    eval_fn: Callable[[dict[str, float], str], AnalysisDigest],
+    spec: DesignSpec,
+    converged_params: Mapping[str, float],
+    nominal_digest: AnalysisDigest,
+    *,
+    pct: float = 5.0,
+) -> NominalSignoffResult:
+    """Verify nominal spec signoff (no PVT corners) and run 2 post-signoff ±5% width perturbations.
+
+    Computes the Nominal Spec Retention Rate across the +5% and -5% width runs.
+    """
+    converged = is_nominal_signoff_met(nominal_digest, spec)
+    params_plus, params_minus, width_names = build_width_perturbation_params(
+        converged_params, spec, pct=pct
+    )
+    if not converged:
+        return NominalSignoffResult(
+            converged=False,
+            nominal_only=True,
+            nominal_svs=float(nominal_digest.svs),
+            nominal_min_vds_margin_mv=nominal_digest.min_vds_margin_mv,
+            nominal_gate_area_um2=nominal_digest.total_gate_area_um2,
+            perturbation_pct=pct,
+            width_params_perturbed=width_names,
+            plus_5pct_passed=False,
+            minus_5pct_passed=False,
+            retention_rate=0.0,
+        )
+
+    dig_plus = eval_fn(params_plus, f"signoff_sensitivity_+{pct:g}pct")
+    dig_minus = eval_fn(params_minus, f"signoff_sensitivity_-{pct:g}pct")
+
+    plus_ok = is_nominal_signoff_met(dig_plus, spec)
+    minus_ok = is_nominal_signoff_met(dig_minus, spec)
+    retention = (int(plus_ok) + int(minus_ok)) / 2.0
+
+    return NominalSignoffResult(
+        converged=True,
+        nominal_only=True,
+        nominal_svs=float(nominal_digest.svs),
+        nominal_min_vds_margin_mv=nominal_digest.min_vds_margin_mv,
+        nominal_gate_area_um2=nominal_digest.total_gate_area_um2,
+        perturbation_pct=pct,
+        width_params_perturbed=width_names,
+        plus_5pct_passed=plus_ok,
+        minus_5pct_passed=minus_ok,
+        plus_5pct_svs=float(dig_plus.svs) if dig_plus.sim_ok else None,
+        minus_5pct_svs=float(dig_minus.svs) if dig_minus.sim_ok else None,
+        retention_rate=retention,
+    )
+
+
+def nominal_signoff_summary() -> dict[str, Any] | None:
+    p = PREVIEW / "data" / "nominal_signoff.json"
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
 
 
 def sha(p: Path) -> str:
@@ -193,6 +333,27 @@ def build(out: Path, title: str, only_shots: list[str] | None = None,
         errsec = "<h2>Exact errors and notes</h2><p class=small>None logged. Add notes to preview/data/errors.jsonl.</p>"
     check = PREVIEW / "data" / "netlist_check.txt"
     fulllog = ("<h2>Full netlist check log</h2><pre>%s</pre>" % html.escape(check.read_text(encoding="utf-8")) if check.exists() else "")
+    nom_sig = nominal_signoff_summary()
+    if nom_sig:
+        nom_status = '<span class="ok">CONVERGED</span>' if nom_sig.get("converged") else '<span class="bad">FAILED</span>'
+        ret_pct = float(nom_sig.get("retention_rate", 0.0)) * 100.0
+        sigsec = (
+            "<h2>Nominal Signoff &amp; &plusmn;5%% Sizing Sensitivity</h2>"
+            "<table><tr><th>Status</th><th>Nominal SVS</th><th>Gate Area (&mu;m&sup2;)</th>"
+            "<th>Min Vds Margin (mV)</th><th>+5%% Pass</th><th>-5%% Pass</th><th>Retention Rate</th></tr>"
+            "<tr><td>%s</td><td>%.4g</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><b>%.0f%%</b></td></tr></table>"
+            % (
+                nom_status,
+                float(nom_sig.get("nominal_svs", 0.0)),
+                html.escape(str(nom_sig.get("nominal_gate_area_um2", "-"))),
+                html.escape(str(nom_sig.get("nominal_min_vds_margin_mv", "-"))),
+                "YES" if nom_sig.get("plus_5pct_passed") else "NO",
+                "YES" if nom_sig.get("minus_5pct_passed") else "NO",
+                ret_pct,
+            )
+        )
+    else:
+        sigsec = ""
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     # Embed a circuit-specific figure only when the agent supplies one.
     anat = out / "anatomy.html"
@@ -213,10 +374,10 @@ def build(out: Path, title: str, only_shots: list[str] | None = None,
             "%s"
             "<table><tr><th>Signal</th><th>n</th><th>min</th><th>max</th><th>mean</th><th>rms</th><th>first</th><th>last</th></tr>%s</table>"
             "<h2>Simulation results</h2><table><tr><th>Run</th><th>Tool</th><th>Detail</th></tr>%s</table>"
-            "%s%s"
+            "%s%s%s"
             "<h2>All PNGs (%d)</h2><div class=grid>%s</div>"
             "</body></html>") % (html.escape(title), CSS, html.escape(title), stamp, revline,
-                                 html.escape(revdetail), anatsec, chartsec, st, tab, errsec, fulllog, len(sh), gal)
+                                 html.escape(revdetail), anatsec, chartsec, st, tab, sigsec, errsec, fulllog, len(sh), gal)
     (out / "index.html").write_text(page, encoding="utf-8")
     (out / "rev.json").write_text(json.dumps(
         {"rev": rev, "stamp": stamp, "added": added, "changed": changed,

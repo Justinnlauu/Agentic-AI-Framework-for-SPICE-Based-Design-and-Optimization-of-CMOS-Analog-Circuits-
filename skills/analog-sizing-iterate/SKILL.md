@@ -46,19 +46,21 @@ analog-agent optimize optimization/<project> --method coordinate --max-evals 20
 ### Tier 4 — Generalized Pareto-Wall Detection & Topology Escalation
 Inspect `pareto_conflicts` returned by `analog-agent sensitivity` (and `digest.diagnostics`). When two failing hard constraints pull every sensitive parameter in opposite directions (e.g., 2T mirror $R_{out}$ vs. $V_{out,\min}$; 5T OTA DC gain vs. output swing; R-feedback TIA gain vs. $-3\text{ dB}$ BW at fixed $C_{PD}$), **stop pushing sizes to extreme bounds** and propose a concrete topology escalation from the relevant reference playbook.
 
-## Step 6: Structured Experiment Ledger, Rollback & Reporting
+## Step 6: Structured Experiment Ledger, Memory Guard, Nominal Signoff & Reporting
 
-- Every `analog-agent eval` logs `param_diff`, physical `--rationale`, `--expected`, `netlist_sha256`, `digest`, and `is_best` to `optimization/<project>/iterations.jsonl`.
+- Every `analog-agent eval` logs the full 17-field telemetry record (`iter`, `params`, `tunable_dim_D`, `metrics`, `svs`, `total_gate_area_um2`, `min_vds_margin_mv`, `passed_all_specs`, `valid_sim`, `targeted_metric`, `t_llm_s`, `t_spectre_s`, `t_bridge_s`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `est_cost_usd`) to `optimization/<project>/iterations.jsonl`.
+- Consult `ProjectLedger.is_redundant_proposal(...)` and `summarize_trial_memory(...)` before proposing the next sizing point so the loop never repeats already-tested points or oscillates.
 - Inspect dynamic constraint progress (columns adapt automatically to `spec.yaml`):
   ```bash
   analog-agent history optimization/<project> --last 15
   ```
-- Roll back immediately if an exploratory jump degrades `total_violation` or breaks convergence:
+- Roll back immediately if an exploratory jump degrades `svs` / `total_violation` or breaks convergence:
   ```bash
   analog-agent rollback optimization/<project>
   ```
-- Export `HISTORY.md` and the static HTML review dashboard (`analog_agent/optimizer/signoff.py`):
+- Stop as soon as **nominal spec signoff** passes (`svs == 0` and minimum saturation margin passes—no PVT corner sweeps), then run the 2-run **$\pm 5\%$ Nominal Sizing Sensitivity** check and build the review dashboard:
   ```bash
+  analog-agent signoff optimization/<project> --pct 5.0
   analog-agent report optimization/<project>
   ```
 

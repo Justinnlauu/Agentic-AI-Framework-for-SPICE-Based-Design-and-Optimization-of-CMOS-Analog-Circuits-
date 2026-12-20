@@ -10,7 +10,49 @@ from typing import Any, Mapping
 import yaml
 
 from analog_agent.bridge.pdk import format_eng
-from analog_agent.schemas import DesignSpec, IterationRecord
+from analog_agent.schemas import DesignSpec, IterationRecord, NominalSignoffResult
+
+
+TELEMETRY_KEYS: tuple[str, ...] = (
+    "iter",
+    "params",
+    "tunable_dim_D",
+    "metrics",
+    "svs",
+    "total_gate_area_um2",
+    "min_vds_margin_mv",
+    "passed_all_specs",
+    "valid_sim",
+    "targeted_metric",
+    "t_llm_s",
+    "t_spectre_s",
+    "t_bridge_s",
+    "prompt_tokens",
+    "completion_tokens",
+    "cached_tokens",
+    "est_cost_usd",
+)
+
+
+def estimate_llm_cost_usd(
+    prompt_tokens: int,
+    completion_tokens: int,
+    cached_tokens: int = 0,
+    *,
+    input_per_1m_usd: float = 2.50,
+    cached_per_1m_usd: float = 0.625,
+    output_per_1m_usd: float = 10.00,
+) -> float:
+    """Estimate USD cost for one LLM turn accounting for prompt caching."""
+    uncached = max(0, int(prompt_tokens) - int(cached_tokens))
+    cached = max(0, min(int(cached_tokens), int(prompt_tokens)))
+    out_tok = max(0, int(completion_tokens))
+    cost = (
+        (uncached / 1e6) * input_per_1m_usd
+        + (cached / 1e6) * cached_per_1m_usd
+        + (out_tok / 1e6) * output_per_1m_usd
+    )
+    return round(cost, 8)
 
 
 class ProjectLedger:
@@ -109,6 +151,12 @@ class ProjectLedger:
 
     def append_record(self, record: IterationRecord) -> IterationRecord:
         self.ensure_dirs()
+        if (record.tunable_dim_D is None or record.tunable_dim_D == 0) and self.spec_path.is_file():
+            try:
+                spec = self.load_spec()
+                record.tunable_dim_D = spec.tunable_dim_d
+            except Exception:
+                pass
         prior_best = self.get_best_record()
         if record.sim_ok and record.digest is not None:
             if prior_best is None or self._rank_key(record) < self._rank_key(prior_best):
@@ -126,6 +174,63 @@ class ProjectLedger:
         rec_dir = self.iter_dir(record.iter_id)
         (rec_dir / "record.json").write_text(record.model_dump_json(indent=2), encoding="utf-8")
         return record
+
+    def export_telemetry_rows(self) -> list[dict[str, Any]]:
+        """Export standardized 17-field telemetry dictionaries for all logged iterations."""
+        rows: list[dict[str, Any]] = []
+        for r in self.load_records():
+            dumped = r.model_dump(mode="json")
+            rows.append({k: dumped.get(k) for k in TELEMETRY_KEYS})
+        return rows
+
+    def is_redundant_proposal(
+        self,
+        candidate_params: Mapping[str, float],
+        *,
+        rel_tol: float = 1e-4,
+        abs_tol: float = 1e-12,
+        records: list[IterationRecord] | None = None,
+    ) -> tuple[bool, int | None]:
+        """Check whether *candidate_params* repeats any previously evaluated point in ledger memory."""
+        history = records if records is not None else self.load_records()
+        for rec in history:
+            if set(rec.params.keys()) != set(candidate_params.keys()):
+                continue
+            same = True
+            for k, v_new in candidate_params.items():
+                v_old = rec.params[k]
+                if abs(v_new - v_old) > max(abs_tol, rel_tol * max(abs(v_new), abs(v_old))):
+                    same = False
+                    break
+            if same:
+                return True, rec.iter_id
+        return False, None
+
+    def summarize_trial_memory(self, *, last_k: int = 8) -> str:
+        """Build a compact trial-history memory summary for physics-guided next-step decisions."""
+        records = self.load_records()
+        if not records:
+            return "No prior iterations recorded."
+        best = self.get_best_record()
+        lines = [
+            f"Total iterations: {len(records)}; best iter: {best.iter_id if best else 'none'} "
+            f"(svs={best.svs if best else 'n/a'}, area={best.total_gate_area_um2 if best else 'n/a'} um^2)."
+        ]
+        for rec in records[-last_k:]:
+            lines.append(
+                f"  iter={rec.iter_id} phase={rec.phase} valid={rec.valid_sim} "
+                f"pass={rec.passed_all_specs} svs={rec.svs} target={rec.targeted_metric or '-'} "
+                f"diff={list(rec.param_diff.keys())}"
+            )
+        return "\n".join(lines)
+
+    def save_nominal_signoff(self, result: NominalSignoffResult) -> Path:
+        """Persist nominal signoff & ±5% sensitivity result for signoff dashboard and reporting."""
+        preview_data = self.root / "preview" / "data"
+        preview_data.mkdir(parents=True, exist_ok=True)
+        out_path = preview_data / "nominal_signoff.json"
+        out_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+        return out_path
 
     def rollback_params(self, *, iter_id: int | None = None) -> tuple[int, dict[str, float]]:
         """Return (source_iter_id, params) from a specific iteration or the best checkpoint."""

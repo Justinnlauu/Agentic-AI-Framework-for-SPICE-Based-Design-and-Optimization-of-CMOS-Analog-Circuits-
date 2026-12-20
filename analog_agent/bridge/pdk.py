@@ -122,6 +122,34 @@ def snap_params(
     return snapped
 
 
+def validate_params_against_spec(
+    params: Mapping[str, str | float | int],
+    param_specs: list[ParameterSpec],
+) -> list[str]:
+    """Return human-readable warnings for missing, out-of-bounds, or off-grid parameters."""
+    warnings: list[str] = []
+    for p in param_specs:
+        if p.name not in params:
+            warnings.append(f"Missing parameter {p.name!r}")
+            continue
+        try:
+            val = parse_eng(params[p.name])
+        except ValueError as exc:
+            warnings.append(f"Invalid value for {p.name!r}: {exc}")
+            continue
+        if val < p.min_val - 1e-18 or val > p.max_val + 1e-18:
+            warnings.append(
+                f"Parameter {p.name!r}={val:g} out of bounds [{p.min_val:g}, {p.max_val:g}]"
+            )
+            continue
+        snapped = snap_value(val, p)
+        if abs(snapped - val) > max(abs(val) * 1e-9, 1e-15):
+            warnings.append(
+                f"Parameter {p.name!r}={val:g} is off-grid (nearest legal value {snapped:g})"
+            )
+    return warnings
+
+
 def resolve_shorthand_map(editable_cdf: Mapping[str, str]) -> dict[str, str]:
     """Map logical MOS parameter shorthands to actual editable CDF names."""
     resolved: dict[str, str] = {}

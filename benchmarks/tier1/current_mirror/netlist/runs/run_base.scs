@@ -1,0 +1,10 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 i_ref_val=50u v_out_bias=0.6 temp_c=27 w_unit=2u l_mir=200n nf_ref=2 nf_out=2
+
+// Fallback placeholder model (replace via discover-pdk / export-and-split for live PDK runs)
+model nch bsim4 type=n
+
+include "../dut/current_mirror.scs"
+include "../tb/tb_current_mirror.scs"

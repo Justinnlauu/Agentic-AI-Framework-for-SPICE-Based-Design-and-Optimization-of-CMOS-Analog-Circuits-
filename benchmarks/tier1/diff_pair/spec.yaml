@@ -1,0 +1,216 @@
+project_name: tier1_diff_pair
+circuit_type: diff_pair_5t
+tier: tier1
+tunable_dim_d: 7
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 0.00016
+target_ratio: 1.0
+v_out_nom_v: 0.6
+v_cas_bias_v: null
+temp_c: 27.0
+compliance_tol_pct: 5.0
+dut_netlist: netlist/dut/diff_pair.scs
+tb_netlists:
+  - netlist/tb/tb_diff_pair.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  v_in_cm: 0.6
+  c_load: 1.0e-12
+  temp_c: 27.0
+device_roles:
+  - inst: MN_INP
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Positive differential input NMOS
+  - inst: MN_INN
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Negative differential input NMOS
+  - inst: MP_LD1
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Diode-connected PMOS active load
+  - inst: MP_LD2
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Mirrored PMOS active load
+  - inst: MN_TAIL
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Tail current source NMOS
+metric_extractors:
+  - name: gain_db
+    kind: ac_gain_db
+    signal: vout
+  - name: bw_3db_hz
+    kind: ac_bw_3db_hz
+    signal: vout
+  - name: ugbw_hz
+    kind: ac_ugbw_hz
+    signal: vout
+  - name: phase_margin_deg
+    kind: ac_phase_margin_deg
+    signal: vout
+  - name: p_dc_w
+    kind: dc_power_w
+    signal: V_VDD:p
+  - name: v_out_dc_v
+    kind: dc_scalar
+    signal: vout
+  - name: v_swing_v
+    kind: expr
+    options:
+      formula: min(v_out_dc_v, 1.2 - v_out_dc_v) * 2.0
+  - name: fom_gbw_per_mw
+    kind: expr
+    options:
+      formula: (ugbw_hz / 1e6) / max(p_dc_w * 1e3, 1e-6)
+custom_analyzer: null
+parameters:
+  - name: w_in
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_INP:w
+      - MN_INN:w
+  - name: l_in
+    min_val: 6.0e-08
+    max_val: 2.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_INP:l
+      - MN_INN:l
+  - name: w_load
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_LD1:w
+      - MP_LD2:w
+  - name: l_load
+    min_val: 6.0e-08
+    max_val: 2.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_LD1:l
+      - MP_LD2:l
+  - name: w_tail
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_TAIL:w
+  - name: l_tail
+    min_val: 6.0e-08
+    max_val: 2.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_TAIL:l
+  - name: v_bn
+    min_val: 0.25
+    max_val: 0.9
+    grid: 0.005
+    kind: float
+    unit: V
+    cdf_targets: []
+constraints:
+  - metric: gain_db
+    op: ">="
+    target: 28.0
+    weight: 2.0
+    hard: true
+    unit: dB
+    tolerance: 0.0
+    category: dc_gain
+  - metric: ugbw_hz
+    op: ">="
+    target: 40000000.0
+    weight: 1.5
+    hard: true
+    unit: Hz
+    tolerance: 0.0
+    category: ugbw
+  - metric: phase_margin_deg
+    op: ">="
+    target: 60.0
+    weight: 1.5
+    hard: true
+    unit: deg
+    tolerance: 0.0
+    category: phase_margin
+  - metric: p_dc_w
+    op: <=
+    target: 0.0003
+    weight: 1.5
+    hard: true
+    unit: W
+    tolerance: 0.0
+    category: power_ceiling
+  - metric: v_swing_v
+    op: ">="
+    target: 0.5
+    weight: 1.5
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: output_swing
+  - metric: min_sat_margin_v
+    op: ">="
+    target: 0.05
+    weight: 3.0
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: min_sat_margin
+objective_metric: fom_gbw_per_mw
+objective_sense: max
+fom_definition:
+  name: gbw_per_mw
+  metric: fom_gbw_per_mw
+  sense: max
+  formula: (ugbw_hz / 1e6) / (p_dc_w * 1e3)
+  unit: MHz/mW
+reference_baseline:
+  fom_ref: 520.0
+  area_ref_um2: 10.6
+  params:
+    w_in: 1.0e-05
+    l_in: 1.8e-07
+    w_load: 8.0e-06
+    l_load: 2.5e-07
+    w_tail: 1.2e-05
+    l_tail: 2.5e-07
+    v_bn: 0.55
+  metrics:
+    gain_db: 32.0
+    ugbw_hz: 100000000.0
+    phase_margin_deg: 75.0
+    p_dc_w: 0.000192
+    v_swing_v: 0.65
+    min_sat_margin_v: 0.08
+    fom_gbw_per_mw: 520.8
+  notes: Hand-calculated 65nm-class 5T diff-pair sizing (nominal 27C, CL=1pF, Itail~160uA, Area=2*1.8+2*2.0+3.0=10.6um^2).
+initial_params:
+  w_in: 1.0e-05
+  l_in: 1.8e-07
+  w_load: 8.0e-06
+  l_load: 2.5e-07
+  w_tail: 1.2e-05
+  l_tail: 2.5e-07
+  v_bn: 0.55

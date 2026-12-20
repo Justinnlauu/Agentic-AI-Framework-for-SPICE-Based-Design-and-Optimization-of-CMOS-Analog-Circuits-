@@ -1,0 +1,254 @@
+project_name: tier2_miller_opamp
+circuit_type: miller_opamp_2stage
+tier: tier2
+tunable_dim_d: 10
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 0.0002
+target_ratio: 1.0
+v_out_nom_v: 0.6
+v_cas_bias_v: null
+temp_c: 27.0
+compliance_tol_pct: 5.0
+dut_netlist: netlist/dut/miller_opamp.scs
+tb_netlists:
+  - netlist/tb/tb_miller_opamp.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  v_in_cm: 0.6
+  c_load: 2.0e-12
+  temp_c: 27.0
+device_roles:
+  - inst: MN_INP
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Stage-1 positive input NMOS
+  - inst: MN_INN
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Stage-1 negative input NMOS
+  - inst: MP_LD1
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Stage-1 diode-connected PMOS load
+  - inst: MP_LD2
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Stage-1 mirrored PMOS load
+  - inst: MN_TAIL
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Stage-1 tail current source NMOS
+  - inst: MP_OUT
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Stage-2 common-source PMOS output device
+  - inst: MN_OUT
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Stage-2 NMOS current-sink load
+metric_extractors:
+  - name: gain_db
+    kind: ac_gain_db
+    signal: vout
+  - name: bw_3db_hz
+    kind: ac_bw_3db_hz
+    signal: vout
+  - name: ugbw_hz
+    kind: ac_ugbw_hz
+    signal: vout
+  - name: phase_margin_deg
+    kind: ac_phase_margin_deg
+    signal: vout
+  - name: p_dc_w
+    kind: dc_power_w
+    signal: V_VDD:p
+  - name: v_out_dc_v
+    kind: dc_scalar
+    signal: vout
+  - name: v_swing_v
+    kind: expr
+    options:
+      formula: min(v_out_dc_v, 1.2 - v_out_dc_v) * 2.0
+  - name: fom_gbw_per_mw
+    kind: expr
+    options:
+      formula: (ugbw_hz / 1e6) / max(p_dc_w * 1e3, 1e-6)
+custom_analyzer: null
+parameters:
+  - name: w_in
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_INP:w
+      - MN_INN:w
+  - name: l_in
+    min_val: 6.0e-08
+    max_val: 2.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_INP:l
+      - MN_INN:l
+  - name: w_load
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_LD1:w
+      - MP_LD2:w
+  - name: l_load
+    min_val: 6.0e-08
+    max_val: 2.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_LD1:l
+      - MP_LD2:l
+  - name: w_tail
+    min_val: 4.0e-07
+    max_val: 1.0e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_TAIL:w
+  - name: w_out_p
+    min_val: 4.0e-07
+    max_val: 1.2e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_OUT:w
+  - name: w_out_n
+    min_val: 4.0e-07
+    max_val: 1.2e-04
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_OUT:w
+  - name: c_c
+    min_val: 1.0e-13
+    max_val: 1.0e-11
+    grid: 1.0e-14
+    kind: float
+    unit: F
+    cdf_targets:
+      - C_C:c
+  - name: r_z
+    min_val: 100.0
+    max_val: 20000.0
+    grid: 10.0
+    kind: float
+    unit: Ohm
+    cdf_targets:
+      - R_Z:r
+  - name: v_bn
+    min_val: 0.25
+    max_val: 0.9
+    grid: 0.005
+    kind: float
+    unit: V
+    cdf_targets: []
+constraints:
+  - metric: gain_db
+    op: ">="
+    target: 60.0
+    weight: 2.0
+    hard: true
+    unit: dB
+    tolerance: 0.0
+    category: dc_gain
+  - metric: ugbw_hz
+    op: ">="
+    target: 50000000.0
+    weight: 1.5
+    hard: true
+    unit: Hz
+    tolerance: 0.0
+    category: ugbw
+  - metric: phase_margin_deg
+    op: ">="
+    target: 60.0
+    weight: 2.0
+    hard: true
+    unit: deg
+    tolerance: 0.0
+    category: phase_margin
+  - metric: p_dc_w
+    op: <=
+    target: 0.0006
+    weight: 1.5
+    hard: true
+    unit: W
+    tolerance: 0.0
+    category: power_ceiling
+  - metric: v_swing_v
+    op: ">="
+    target: 0.7
+    weight: 1.5
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: output_swing
+  - metric: min_sat_margin_v
+    op: ">="
+    target: 0.05
+    weight: 3.0
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: min_sat_margin
+objective_metric: fom_gbw_per_mw
+objective_sense: max
+fom_definition:
+  name: gbw_per_mw
+  metric: fom_gbw_per_mw
+  sense: max
+  formula: (ugbw_hz / 1e6) / (p_dc_w * 1e3)
+  unit: MHz/mW
+reference_baseline:
+  fom_ref: 200.0
+  area_ref_um2: 23.32
+  params:
+    w_in: 1.2e-05
+    l_in: 1.8e-07
+    w_load: 1.0e-05
+    l_load: 2.5e-07
+    w_tail: 1.4e-05
+    w_out_p: 2.4e-05
+    w_out_n: 1.8e-05
+    c_c: 1.0e-12
+    r_z: 1500.0
+    v_bn: 0.55
+  metrics:
+    gain_db: 68.0
+    ugbw_hz: 84000000.0
+    phase_margin_deg: 65.0
+    p_dc_w: 0.00042
+    v_swing_v: 0.85
+    min_sat_margin_v: 0.08
+    fom_gbw_per_mw: 200.0
+  notes: Hand-calculated 65nm-class two-stage Miller op-amp (nominal 27C, CL=2pF, Cc=1pF, Rz=1.5k, Area=23.32um^2).
+initial_params:
+  w_in: 1.2e-05
+  l_in: 1.8e-07
+  w_load: 1.0e-05
+  l_load: 2.5e-07
+  w_tail: 1.4e-05
+  w_out_p: 2.4e-05
+  w_out_n: 1.8e-05
+  c_c: 1.0e-12
+  r_z: 1500.0
+  v_bn: 0.55

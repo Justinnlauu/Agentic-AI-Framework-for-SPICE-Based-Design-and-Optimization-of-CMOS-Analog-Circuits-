@@ -15,8 +15,10 @@ from analog_agent.bridge.backannotate import resolve_cdf_updates_from_spec
 from analog_agent.optimizer.ledger import ProjectLedger
 from analog_agent.analysis.metrics import (
     analyze_generic_psf,
+    compute_total_gate_area_um2,
     detect_pareto_conflicts,
     extract_all_transistor_ops,
+    generate_physics_guidance,
 )
 from analog_agent.bridge.pdk import discover_pdk_device
 from analog_agent.bridge.runner import analyze_circuit_raw, run_sensitivity_probe
@@ -595,3 +597,145 @@ def test_cli_init_and_verify_custom_circuit_subprocess(tmp_path: Path) -> None:
     assert verify_proc.returncode == 0, verify_proc.stderr
     verify_payload = json.loads(verify_proc.stdout)
     assert verify_payload["ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# 7. Physical Health Metrics (Total Active Gate Area, Min Vds Margin mV, SVS, Structured Diagnostics)
+# ---------------------------------------------------------------------------
+
+
+def test_physical_health_metrics_svs_and_structured_diagnostics(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "health.raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (raw_dir / "dcOp.dc").write_text(
+        """HEADER
+"PSFversion" "1.00"
+TYPE
+"V" FLOAT DOUBLE
+"I" FLOAT DOUBLE
+VALUE
+"vout" "V" 0.60
+"V_VDD:p" "I" -1.0e-4
+END
+""",
+        encoding="utf-8",
+    )
+    # MN_IN in triode (region=1, vds=0.10 < vdsat=0.18 => sat_margin=-80mV), MP_LOAD in sat (margin=200mV)
+    (raw_dir / "dcOpInfo.info").write_text(
+        """HEADER
+"PSFversion" "1.00"
+TYPE
+"bsim_op" STRUCT(
+  "region" INT BYTE
+  "ids" FLOAT DOUBLE
+  "vgs" FLOAT DOUBLE
+  "vth" FLOAT DOUBLE
+  "vds" FLOAT DOUBLE
+  "vdsat" FLOAT DOUBLE
+  "gm" FLOAT DOUBLE
+  "gds" FLOAT DOUBLE
+  "weff" FLOAT DOUBLE
+  "leff" FLOAT DOUBLE
+)
+VALUE
+"I_DUT.MN_IN" "bsim_op" ( 1 1.0e-4 0.55 0.35 0.10 0.18 1.2e-3 2.0e-4 8.0e-6 1.8e-7 )
+"I_DUT.MP_LOAD" "bsim_op" ( 2 1.0e-4 -0.55 -0.35 -0.40 -0.20 1.0e-3 1.0e-5 1.6e-5 1.8e-7 )
+END
+""",
+        encoding="utf-8",
+    )
+
+    spec = DesignSpec(
+        project_name="health_check",
+        circuit_type="common_source_amp",
+        vdd_v=1.2,
+        device_roles=[
+            DeviceRoleSpec(inst="MN_IN", expected_region="saturation", min_sat_margin_v=0.05),
+            DeviceRoleSpec(inst="MP_LOAD", expected_region="saturation", min_sat_margin_v=0.05),
+        ],
+        metric_extractors=[
+            MetricExtractorSpec(name="p_dc_w", kind="dc_power_w", signal="V_VDD:p"),
+            MetricExtractorSpec(name="v_out_dc_v", kind="dc_scalar", signal="vout"),
+            MetricExtractorSpec(
+                name="v_swing_v",
+                kind="expr",
+                options={"formula": "min(v_out_dc_v, 1.2 - v_out_dc_v) * 2.0"},
+            ),
+        ],
+        constraints=[
+            SpecConstraint(metric="p_dc_w", op="<=", target=1.5e-4, hard=True, unit="W"),
+            SpecConstraint(metric="v_swing_v", op=">=", target=0.5, hard=True, unit="V"),
+            SpecConstraint(metric="min_sat_margin_v", op=">=", target=0.05, hard=True, unit="V"),
+        ],
+        objective_metric="p_dc_w",
+        objective_sense="min",
+    )
+    dig = analyze_generic_psf(raw_dir, spec)
+    assert dig.sim_ok is True
+    assert dig.all_hard_passed is False
+    # Total active gate area = (8u*180n + 16u*180n) = 4.32 um^2
+    assert dig.total_gate_area_um2 is not None and abs(dig.total_gate_area_um2 - 4.32) < 1e-6
+    assert dig.metrics["total_gate_area_um2"] == dig.total_gate_area_um2
+    # Min saturation margin = min(-80 mV, +200 mV) = -80 mV
+    assert dig.min_vds_margin_mv is not None and abs(dig.min_vds_margin_mv - (-80.0)) < 1e-6
+    assert dig.svs > 0.0
+    # Structured diagnostics pinpoint both MN_IN leaving saturation AND min_sat_margin_v spec failure
+    assert any(d.kind == "transistor_region" and d.target == "MN_IN" for d in dig.structured_diagnostics)
+    assert any(d.kind == "spec_violation" and d.target == "min_sat_margin_v" for d in dig.structured_diagnostics)
+
+
+def test_total_gate_area_matches_reference_baseline_across_all_benchmarks() -> None:
+    import yaml
+
+    repo_root = Path(__file__).resolve().parents[1]
+    for spec_path in sorted((repo_root / "benchmarks").glob("tier*/*/spec.yaml")):
+        raw = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        spec = DesignSpec.model_validate(raw)
+        assert spec.reference_baseline is not None
+        computed = compute_total_gate_area_um2(
+            [], spec, params=spec.reference_baseline.params, project_dir=spec_path.parent
+        )
+        assert computed is not None
+        assert abs(computed - spec.reference_baseline.area_ref_um2) < 1e-4, (
+            f"{spec.project_name}: computed {computed} != ref {spec.reference_baseline.area_ref_um2}"
+        )
+
+
+def test_physics_guidance_pareto_and_duplicate_proposal_memory(tmp_path: Path) -> None:
+    from tests._mock_circuits import load_benchmark_spec, make_physics_evaluator
+
+    spec, bench_dir = load_benchmark_spec("tier1", "common_source")
+    eval_fn = make_physics_evaluator(spec, bench_dir)
+    bad_params = dict(spec.initial_params)
+    bad_params["l_in"] = 80e-9
+    bad_params["v_bp"] = 0.40
+    dig = eval_fn(bad_params, "bad_point")
+
+    # Provide synthetic opposing sensitivity row to confirm Pareto guidance integration
+    sens_rows = [
+        {
+            "param": "l_in",
+            "rel_delta_param": 0.15,
+            "elasticities": {"gain_db": 0.9, "p_dc_w": 0.8, "ugbw_hz": -0.9},
+            "metric_deltas": {"gain_db": 2.0, "p_dc_w": 1e-4, "ugbw_hz": -20e6},
+        }
+    ]
+    guidance = generate_physics_guidance(dig, spec, sensitivity_rows=sens_rows)
+    assert guidance["primary_target"] != ""
+    assert len(guidance["recommendations"]) >= 1
+    assert any("gm" in r["physics_rule"].lower() or "vdsat" in r["physics_rule"].lower() for r in guidance["recommendations"])
+
+    # Verify ledger duplicate-proposal memory guard catches identical candidates
+    ledger = ProjectLedger(tmp_path / "mem_proj")
+    ledger.save_spec(spec)
+    ledger.append_record(
+        IterationRecord(iter_id=1, phase="physics", params=bad_params, sim_ok=True, digest=dig)
+    )
+    is_dup, prior_id = ledger.is_redundant_proposal(bad_params)
+    assert is_dup is True and prior_id == 1
+
+    fresh = dict(bad_params)
+    fresh["l_in"] = 200e-9
+    is_dup_fresh, _ = ledger.is_redundant_proposal(fresh)
+    assert is_dup_fresh is False
+    assert "Total iterations: 1" in ledger.summarize_trial_memory()

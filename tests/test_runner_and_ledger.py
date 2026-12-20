@@ -12,8 +12,13 @@ from analog_agent.circuits.current_mirror import (
     generate_current_mirror_decks,
 )
 from analog_agent.cli import main as cli_main
-from analog_agent.optimizer.ledger import ProjectLedger
-from analog_agent.bridge.runner import render_run_deck, run_sensitivity_probe
+from analog_agent.optimizer.ledger import TELEMETRY_KEYS, ProjectLedger, estimate_llm_cost_usd
+from analog_agent.bridge.runner import (
+    evaluate_batch,
+    evaluate_point,
+    render_run_deck,
+    run_sensitivity_probe,
+)
 from analog_agent.schemas import IterationRecord, PDKDeviceProfile, PDKProfile
 from tests.test_current_mirror_analyzer import _write_synthetic_cm_psf
 
@@ -179,3 +184,91 @@ def test_ledger_append_rollback_and_signoff_report(tmp_path: Path) -> None:
     html_path = ledger.build_signoff_dashboard(title="Test CM Review")
     assert html_path.is_file()
     assert (project_dir / "HISTORY.md").is_file()
+
+
+def test_evaluate_batch_and_simulator_fault_resilience(tmp_path: Path) -> None:
+    spec = default_current_mirror_spec("cm_batch")
+    pdk = _make_dummy_pdk()
+    decks = generate_current_mirror_decks(tmp_path, spec, pdk)
+    fake_sim = _FakeSpectreSimulator(tmp_path)
+
+    pts = [
+        {"w_unit": 2e-6, "l_mir": 200e-9, "nf_ref": 2, "nf_out": 2},
+        {"w_unit": 4e-6, "l_mir": 300e-9, "nf_ref": 2, "nf_out": 2},
+    ]
+    batch_out = evaluate_batch(fake_sim, decks["run"], spec, pts, tmp_path / "batch", max_workers=2)
+    assert len(batch_out) == 2
+    assert all(dig.sim_ok for _, dig, _, _ in batch_out)
+    assert batch_out[0][1].total_gate_area_um2 == 1.6
+    assert batch_out[1][1].total_gate_area_um2 == 4.8
+    assert batch_out[0][1].t_spectre_s is not None and batch_out[0][1].t_bridge_s is not None
+
+    # Fault-injection simulator raising exception must NOT crash evaluate_point
+    class _BrokenSim:
+        def run_simulation(self, netlist: str | Path, params: dict[str, Any]) -> Any:
+            raise RuntimeError("SSH transport dropped")
+
+    sim_res, dig, sha, _ = evaluate_point(
+        _BrokenSim(), decks["run"], spec, spec.initial_params, tmp_path / "fault"
+    )
+    assert sim_res.ok is False
+    assert dig.sim_ok is False
+    assert dig.svs > 0
+    assert len(sha) == 64
+    assert any("SSH transport dropped" in d for d in dig.diagnostics)
+    assert any(sd.kind == "sim_failure" for sd in dig.structured_diagnostics)
+
+
+def test_telemetry_ledger_17_fields_roundtrip(tmp_path: Path) -> None:
+    proj = tmp_path / "telemetry_proj"
+    ledger = ProjectLedger(proj)
+    spec = default_current_mirror_spec("cm_telemetry")
+    ledger.save_spec(spec)
+
+    raw_dir = tmp_path / "raw_ok"
+    _write_synthetic_cm_psf(raw_dir, r_out=220e3, v_knee=0.22)
+    from analog_agent.circuits.current_mirror import analyze_current_mirror
+
+    dig = analyze_current_mirror(raw_dir, spec, sim_ok=True, params=spec.initial_params)
+    dig.t_spectre_s = 1.42
+    dig.t_bridge_s = 0.08
+
+    cost = estimate_llm_cost_usd(prompt_tokens=3200, completion_tokens=450, cached_tokens=1200)
+    rec = IterationRecord(
+        iter_id=1,
+        phase="physics",
+        params=dict(spec.initial_params),
+        tunable_dim_D=spec.tunable_dim_d,
+        rationale="Increase L for output impedance",
+        targeted_metric="r_out_dc_ohm",
+        sim_ok=True,
+        digest=dig,
+        t_llm_s=2.35,
+        prompt_tokens=3200,
+        completion_tokens=450,
+        cached_tokens=1200,
+        est_cost_usd=cost,
+    )
+    ledger.append_record(rec)
+
+    reloaded = ledger.load_records()
+    assert len(reloaded) == 1
+    rows = ledger.export_telemetry_rows()
+    assert len(rows) == 1
+    row = rows[0]
+    assert set(row.keys()) == set(TELEMETRY_KEYS)
+    assert row["iter"] == 1
+    assert row["tunable_dim_D"] == 4
+    assert row["svs"] == 0.0
+    assert row["total_gate_area_um2"] == 1.6
+    assert row["min_vds_margin_mv"] is not None and row["min_vds_margin_mv"] > 50.0
+    assert row["passed_all_specs"] is True
+    assert row["valid_sim"] is True
+    assert row["targeted_metric"] == "r_out_dc_ohm"
+    assert row["t_llm_s"] == 2.35
+    assert row["t_spectre_s"] == 1.42
+    assert row["t_bridge_s"] == 0.08
+    assert row["prompt_tokens"] == 3200
+    assert row["completion_tokens"] == 450
+    assert row["cached_tokens"] == 1200
+    assert row["est_cost_usd"] == cost

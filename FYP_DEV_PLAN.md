@@ -1,84 +1,106 @@
 # FYP Development Plan — Closed-Loop AI Framework for CMOS Analog IC Design
 
-This roadmap breaks the Final Year Project into **5 milestones** composed of small, single-chat tasks tied directly to the layered repository structure. Every task has an explicit target file and a Pass/Fail verification check.
+This roadmap breaks the Final Year Project (`analog-agent`) into **5 phases** composed of small, single-chat tasks targeting **nominal spec convergence** (no PVT corner sweeps) with full telemetry, physical circuit health metrics, agent trajectory metrics, and statistical reporting. Every task specifies exact target files and a Pass/Fail verification check.
 
 ---
 
-## Milestone 1: Reliable EDA / SPICE Bridge
-**Goal:** Zero-click automated parameter injection, PDK-legal grid snapping, remote-safe Spectre execution, and GUI-equivalent Virtuoso CDF back-annotation.
+## Phase 1: Multi-Tier Nominal Benchmark Suite, Reference Baselines & Spec Schemas
+**Scope:** `benchmarks/`, `analog_agent/circuits/`, `analog_agent/schemas.py`
+**Goal:** Define a standardized `spec.yaml` + clean `.scs` testbench structure under `benchmarks/` targeting nominal spec convergence across 3 complexity tiers (6–8 circuits total), with tunable parameter count ($D$), textbook/hand-calculated reference sizing baselines ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$), explicit nominal constraints, and Figure-of-Merit (FoM) definitions.
 
-- [x] **M1.1 — PDK Introspection & Grid Snapping**
-  - *Target:* `analog_agent/bridge/pdk.py`, `tests/test_pdk_and_backannotate.py`
-  - *Verify:* `uv run --extra dev pytest tests/test_pdk_and_backannotate.py` passes (Pass: 0 failures).
-- [x] **M1.2 — Standalone Spectre Deck Rendering & Parallel Probing**
-  - *Target:* `analog_agent/bridge/runner.py`, `tests/test_runner_and_ledger.py`
-  - *Verify:* `uv run --extra dev pytest tests/test_runner_and_ledger.py` passes (Pass: deck SHA-256 deterministic & sensitivity probe succeeds).
-- [ ] **M1.3 — End-to-End Live Spectre & Virtuoso Smoke Check Command**
-  - *Target:* `analog_agent/cli.py`, `analog_agent/bridge/runner.py`
-  - *Verify:* `uv run analog-agent verify optimization/<project> --mode ax` exits 0 with `sim_ok: true` and zero manual Virtuoso GUI clicks.
-- [ ] **M1.4 — Multi-Corner (PVT) Deck Injection Support**
-  - *Target:* `analog_agent/schemas.py`, `analog_agent/bridge/runner.py`, `tests/test_runner_and_ledger.py`
-  - *Verify:* New unit test renders TT/FF/SS + temperature corner decks cleanly and passes `uv run --extra dev pytest tests/test_runner_and_ledger.py`.
+- [x] **P1.1 — Standardize Benchmark Schema, Reference Baselines & Tier 1 Current Mirror Benchmark**
+  - *Target:* `analog_agent/schemas.py`, `analog_agent/circuits/current_mirror.py`, `benchmarks/README.md`, `benchmarks/tier1/current_mirror/` (`spec.yaml`, `netlist/dut/current_mirror.scs`, `netlist/tb/tb_current_mirror.scs`, `netlist/runs/run_base.scs`), `tests/test_benchmarks_tier1.py`
+  - *Scope:* Extend `DesignSpec` in `analog_agent/schemas.py` with `tier`, `tunable_dim_d` ($D$), `reference_baseline` ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$, reference params, derivation notes), `fom_definition`, and explicit nominal constraint metadata (DC gain, UGBW, phase margin, power ceiling, output swing, minimum saturation margin; no PVT corner sweeps). Align `default_current_mirror_spec` and package the clean Tier 1 `current_mirror` benchmark (`spec.yaml` + clean `.scs` DUT/TB/run structure).
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_benchmarks_tier1.py -v` passes (Pass: schema loads, `tunable_dim_d == len(parameters)`, reference baseline and FoM fields populated, and netlist linter reports 0 errors on DUT/TB).
 
----
+- [x] **P1.2 — Add Remaining Tier 1 Foundational Benchmarks (Common-Source Amplifier & Differential Pair)**
+  - *Target:* `benchmarks/tier1/common_source/` (`spec.yaml`, `netlist/dut/`, `netlist/tb/`, `netlist/runs/`), `benchmarks/tier1/diff_pair/` (`spec.yaml`, `netlist/dut/`, `netlist/tb/`, `netlist/runs/`), `tests/test_benchmarks_tier1.py`
+  - *Scope:* Author clean `.scs` decks and nominal `spec.yaml` files with tunable dimension $D$, textbook/hand-calculated reference baselines ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$), explicit nominal constraints (DC gain, UGBW/BW, power ceiling, output swing, minimum saturation margin), and FoM definitions.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_benchmarks_tier1.py -v` passes (Pass: all Tier 1 benchmarks validate against `DesignSpec` and lint with 0 errors).
 
-## Milestone 2: Analog Metric Extraction & Validation
-**Goal:** Deterministic, compact extraction of DC operating points, small-signal AC/STB metrics, transient/eye metrics, noise, power, and saturation-region checks without dumping raw PSF waveforms into LLM context.
+- [x] **P1.3 — Add Tier 2 Multi-Stage Amplifier Benchmarks (Two-Stage Miller Op-Amp, Telescopic Cascode OTA, Folded Cascode OTA)**
+  - *Target:* `benchmarks/tier2/miller_opamp/`, `benchmarks/tier2/telescopic_ota/`, `benchmarks/tier2/folded_cascode_ota/` (each with `spec.yaml` + clean `.scs` DUT/TB/run decks), `tests/test_benchmarks_tier2_tier3.py`
+  - *Scope:* Package nominal `spec.yaml` (DC gain, UGBW, phase margin, power ceiling, output swing, minimum saturation margin, FoM definition, $D$, $\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$) and clean parameterized `.scs` decks for all three Tier 2 amplifiers.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_benchmarks_tier2_tier3.py -v` passes (Pass: schema validation and netlist lint pass with 0 errors across all Tier 2 circuits).
 
-- [x] **M2.1 — Universal PSF ASCII Extractors & Role-Aware DC OP Checks**
-  - *Target:* `analog_agent/analysis/metrics.py`, `tests/test_generic_metrics_and_sizing.py`
-  - *Verify:* `uv run --extra dev pytest tests/test_generic_metrics_and_sizing.py` passes (Pass: DC OP saturation margin, AC Bode gain/UGBW/PM, transient/eye, noise, and Pareto conflict tests green).
-- [ ] **M2.2 — Add Common-Mode Rejection (CMRR), PSRR & Slew-Rate Extractors**
-  - *Target:* `analog_agent/analysis/metrics.py`, `skills/analog-measure-analyze/references/psf-extractors.md`, `tests/test_generic_metrics_and_sizing.py`
-  - *Verify:* Offline synthetic PSF tests confirm CMRR (dB), PSRR (dB), and rising/falling slew rate (V/us) match analytic values within 1%.
-- [ ] **M2.3 — Automated Operating-Region Violation Diagnostics**
-  - *Target:* `analog_agent/analysis/metrics.py`, `analog_agent/schemas.py`
-  - *Verify:* Synthetic cutoff/triode transistor test triggers structured `diagnostics` warnings naming the offending instance and `Vds - Vdsat` margin.
+- [x] **P1.4 — Add Tier 3 Specialized / Multi-Constraint Benchmarks (Bandgap Voltage Reference & Shunt-Feedback TIA)**
+  - *Target:* `benchmarks/tier3/bandgap_ref/`, `benchmarks/tier3/shunt_feedback_tia/` (each with `spec.yaml` + clean `.scs` DUT/TB/run decks), `tests/test_benchmarks_tier2_tier3.py`
+  - *Scope:* Package nominal `spec.yaml` ($D$, $\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$, explicit nominal constraints, FoM definition) and clean `.scs` decks for the Tier 3 specialized blocks (zero raw outputs).
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_benchmarks_tier2_tier3.py -v` passes (Pass: all 6–8 benchmarks across Tiers 1–3 validate and lint cleanly offline).
 
 ---
 
-## Milestone 3: Closed-Loop Optimizer MVP (Tier 1 Circuits)
-**Goal:** End-to-end closed-loop optimization converging reliably on Tier-1 CMOS building blocks with full ledger tracking and rollback.
+## Phase 2: Hands-Free SPICE Bridge & Physical Health Metric Extractor
+**Scope:** `analog_agent/bridge/`, `analog_agent/analysis/metrics.py`
+**Goal:** Ensure parameter-update-to-PSF cycles run hands-free and deterministically extract electrical specs, Normalized Spec Violation Score ($\text{SVS}$), physical circuit health metrics, and structured failure diagnostics.
 
-- [ ] **M3.1 — Package Clean Tier-1 Benchmark Specs & Netlists**
-  - *Target:* `benchmarks/tier1/current_mirror/` (`spec.yaml`, `dut.scs`, `tb.scs`), `benchmarks/tier1/common_source/`
-  - *Verify:* `uv run analog-agent verify benchmarks/tier1/current_mirror` (or offline deck render test) validates schema and deck syntax with 0 errors.
-- [ ] **M3.2 — Closed-Loop Convergence Test on Tier-1 Current Mirror**
-  - *Target:* `analog_agent/bridge/runner.py`, `analog_agent/optimizer/ledger.py`, `analog_agent/cli.py`
-  - *Verify:* Running `analog-agent optimize` on Tier-1 current mirror reaches `all_hard_passed: true` within budget, logs every step to `iterations.jsonl`, and produces `HISTORY.md` + `signoff/index.html`.
-- [ ] **M3.3 — Post-CDF Virtuoso Signoff Validation (Tier 1)**
-  - *Target:* `analog_agent/bridge/backannotate.py`, `analog_agent/cli.py`
-  - *Verify:* `analog-agent backannotate optimization/<tier1_proj> --verify-sim` matches inner-loop Spectre metrics within <2% error after PDK CDF callbacks.
+- [x] **P2.1 — Harden Hands-Free Sizing, Spectre Batch Execution & Back-Annotation Bridge**
+  - *Target:* `analog_agent/bridge/pdk.py`, `analog_agent/bridge/runner.py`, `analog_agent/bridge/backannotate.py`, `analog_agent/bridge/topology_builder.py`, `tests/test_pdk_and_backannotate.py`, `tests/test_runner_and_ledger.py`
+  - *Scope:* Harden programmatic sizing/biasing updates, deterministic Spectre batch execution, and CDF back-annotation so parameter-update-to-PSF cycles run hands-free with reliable error capture.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_pdk_and_backannotate.py tests/test_runner_and_ledger.py -v` passes (Pass: 0 failures, deterministic deck SHA-256, and clean error reporting on simulated runner faults).
 
----
+- [x] **P2.2 — Expand Electrical Spec Extractors & Normalized Spec Violation Score (SVS)**
+  - *Target:* `analog_agent/analysis/metrics.py`, `analog_agent/schemas.py`, `tests/test_generic_metrics_and_sizing.py`
+  - *Scope:* Extract DC operating points, DC gain, UGBW, phase margin, power, output swing, and compute Normalized Spec Violation Score ($\text{SVS}$) cleanly in `AnalysisDigest`.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_generic_metrics_and_sizing.py -v` passes (Pass: synthetic PSF fixtures match analytic gain/UGBW/PM/power/swing within 1% and $\text{SVS} = 0$ iff all hard specs pass).
 
-## Milestone 4: Physics-Guided Optimization & Scaling (Tier 2 & Tier 3 Circuits)
-**Goal:** Combine analog trade-off heuristics, Pareto-wall detection, and structured iteration memory to scale to multi-stage OTAs, op-amps, comparators, and wideband RX blocks.
-
-- [ ] **M4.1 — Add Tier-2 Benchmark Suite (5T OTA & Two-Stage Miller Op-Amp)**
-  - *Target:* `benchmarks/tier2/ota_5t/`, `benchmarks/tier2/miller_opamp/` (`spec.yaml`, `dut.scs`, `tb.scs`)
-  - *Verify:* Schema validation + synthetic PSF extraction test passes for gain, UGBW, phase margin, power, and saturation constraints.
-- [ ] **M4.2 — Modular Optimizer Strategy Interface (Coordinate / SciPy / Bayesian-TuRBO / LLM-Guided)**
-  - *Target:* `analog_agent/optimizer/` (extract optimization engines from `bridge/runner.py` into `optimizer/strategies.py`), `tests/test_runner_and_ledger.py`
-  - *Verify:* `uv run --extra dev pytest` passes; each optimizer strategy runs through a unified interface and records identical `IterationRecord` schemas.
-- [ ] **M4.3 — Automated Pareto-Wall & Topology Escalation Trigger**
-  - *Target:* `analog_agent/analysis/metrics.py`, `skills/analog-sizing-iterate/SKILL.md`, `tests/test_generic_metrics_and_sizing.py`
-  - *Verify:* Unit test verifies that conflicting hard-constraint sensitivities emit a structured topology-escalation recommendation instead of oscillating at parameter bounds.
-- [ ] **M4.4 — Promote Clean Tier-3 Wideband Benchmark (10G Optical RX TIA/LA)**
-  - *Target:* `benchmarks/tier3/optical_rx_10g/` (clean `spec.yaml` + parameterized `.scs` extracted from `optimization/`, zero raw outputs)
-  - *Verify:* Clean netlist passes `analog-agent eval` and reproduces target transimpedance gain, -3 dB BW, and eye-opening metrics.
+- [x] **P2.3 — Physical Circuit Health Metrics & Structured Failure Diagnostics**
+  - *Target:* `analog_agent/analysis/metrics.py`, `analog_agent/schemas.py`, `tests/test_generic_metrics_and_sizing.py`
+  - *Scope:* Extract **Total Active Gate Area ($\sum W \cdot L$ in $\mu\text{m}^2$)** and **Minimum Saturation Margin ($\min(V_{DS} - V_{DS,\text{sat}})$ in $\text{mV}$)** across all MOSFETs, and emit structured diagnostics identifying which transistor left saturation or which spec missed target when a run fails.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_generic_metrics_and_sizing.py -v` passes (Pass: unit tests verify exact $\sum W \cdot L$ in $\mu\text{m}^2$, $\min(V_{DS} - V_{DS,\text{sat}})$ in $\text{mV}$, and structured instance/spec diagnostic records on failing runs).
 
 ---
 
-## Milestone 5: Benchmarking, Ablations & Thesis Figures
-**Goal:** Reproducible head-to-head experiments, ablation studies, and publication-ready figures/tables for the FYP thesis.
+## Phase 3: Closed-Loop MVP, Telemetry Ledger & Post-Signoff Sensitivity
+**Scope:** `analog_agent/optimizer/{ledger.py, signoff.py}`, `analog_agent/cli.py`, `skills/analog-*/`
+**Goal:** Log full per-iteration runtime/token/cost/health telemetry, automate nominal spec signoff with a $\pm 5\%$ sizing sensitivity check, and validate closed-loop convergence across all Tier 1 circuits.
 
-- [ ] **M5.1 — Multi-Seed Benchmark Harness (Random vs. SciPy vs. TuRBO vs. Physics-Guided Agent)**
-  - *Target:* `analog_agent/optimizer/benchmark.py` (new), `tests/test_benchmark_harness.py`
-  - *Verify:* Dry-run with mock evaluator completes multi-seed runs and emits a normalized summary JSON/CSV table (evals-to-feasible, best FoM, success rate, wall-clock time).
-- [ ] **M5.2 — Ablation Study Runner (With vs. Without Sensitivity Probing / Pareto Guard / PDK Snapping)**
-  - *Target:* `analog_agent/optimizer/benchmark.py`
-  - *Verify:* Single CLI/script invocation produces side-by-side ablation metrics across Tier 1–3 benchmarks.
-- [ ] **M5.3 — Thesis Figure & LaTeX Table Generator**
-  - *Target:* `analog_agent/optimizer/plots.py` (new)
-  - *Verify:* Generates convergence curves (best FoM & constraint violation vs. Spectre evals), Pareto fronts, and LaTeX summary tables directly from `iterations.jsonl` ledgers.
+- [x] **P3.1 — Upgrade Telemetry Ledger Schema & Per-Iteration Logging**
+  - *Target:* `analog_agent/schemas.py`, `analog_agent/optimizer/ledger.py`, `analog_agent/cli.py`, `tests/test_runner_and_ledger.py`
+  - *Scope:* Upgrade `ledger.py` and `IterationRecord` to log per-iteration telemetry: `iter`, `params`, `tunable_dim_D`, `metrics`, `svs`, `total_gate_area_um2`, `min_vds_margin_mv`, `passed_all_specs`, `valid_sim`, `targeted_metric`, `t_llm_s`, `t_spectre_s`, `t_bridge_s`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, and `est_cost_usd`.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_runner_and_ledger.py -v` passes (Pass: JSONL round-trip preserves all 17 telemetry fields with zero data loss).
+
+- [x] **P3.2 — Implement Nominal Spec Signoff & $\pm 5\%$ Nominal Sizing Sensitivity Check**
+  - *Target:* `analog_agent/optimizer/signoff.py`, `analog_agent/cli.py`, `tests/test_signoff_sensitivity.py`
+  - *Scope:* Implement nominal spec signoff in `signoff.py` (stopping once `svs == 0` and minimum saturation margin passes—no PVT corner sweeps) plus a lightweight **$\pm 5\%$ Nominal Sizing Sensitivity check** (2 post-signoff runs perturbing converged widths by $\pm 5\%$) to compute Nominal Spec Retention Rate and display it in the signoff dashboard.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_signoff_sensitivity.py -v` passes (Pass: mock evaluator confirms exactly 2 post-signoff width-perturbation runs and accurate Nominal Spec Retention Rate calculation).
+
+- [x] **P3.3 — End-to-End Closed-Loop Validation on All Tier 1 Circuits**
+  - *Target:* `analog_agent/cli.py`, `skills/analog-sizing-iterate/SKILL.md`, `tests/test_tier1_closed_loop.py`
+  - *Scope:* Validate end-to-end closed-loop convergence across all Tier 1 circuits (Current Mirror, Common-Source Amplifier, Differential Pair), logging full telemetry and running post-signoff $\pm 5\%$ sensitivity checks (target: $\ge 80\%$ valid runs).
+  - *Verify:* Offline mock-simulator loop passes `.venv\Scripts\python.exe -m pytest tests/test_tier1_closed_loop.py -v`, and live Spectre runs achieve $\ge 80\%$ valid converged runs across Tier 1.
+
+---
+
+## Phase 4: Physics-Guided Reasoning Upgrade & Tier 2/3 Scaling
+**Scope:** `analog_agent/optimizer/`, `analog_agent/analysis/metrics.py`, `skills/analog-*/`
+**Goal:** Equip the closed-loop optimizer with first-principles analog heuristics, Pareto conflict detection, and trial-history memory, then scale to multi-trial campaigns across Tier 2 and Tier 3 circuits.
+
+- [x] **P4.1 — Physics-Guided Decision Loop ($g_m/I_D$ Heuristics, Pareto Conflict Detection & Ledger Memory)**
+  - *Target:* `analog_agent/analysis/metrics.py`, `analog_agent/optimizer/ledger.py`, `skills/analog-sizing-iterate/SKILL.md`, `skills/analog-measure-analyze/SKILL.md`, `tests/test_generic_metrics_and_sizing.py`
+  - *Scope:* Upgrade the decision loop with first-principles analog heuristics ($g_m/I_D$ and small-signal trade-offs), Pareto conflict detection in `metrics.py`, and trial-history memory from `ledger.py` to avoid redundant parameter proposals.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_generic_metrics_and_sizing.py -v` passes (Pass: conflicting hard-constraint test emits structured Pareto guidance and duplicate-proposal guard flags redundant candidates).
+
+- [x] **P4.2 — Multi-Trial Closed-Loop Campaigns Across Tier 2 & Tier 3 Circuits**
+  - *Target:* `analog_agent/optimizer/campaign.py`, `analog_agent/cli.py`, `benchmarks/tier2/`, `benchmarks/tier3/`, `tests/test_campaign_runner.py`
+  - *Scope:* Scale closed-loop optimization across Tier 2 and Tier 3 circuits with a reproducible multi-trial campaign runner (5–10 independent trials per circuit) spanning tunable dimensions $D$.
+  - *Verify:* Offline dry-run passes `.venv\Scripts\python.exe -m pytest tests/test_campaign_runner.py -v`, and live multi-trial campaigns log complete per-trial telemetry ledgers for Tier 2 and Tier 3 benchmarks.
+
+---
+
+## Phase 5: Baseline Runners, Ablations & Statistical Analysis
+**Scope:** `analog_agent/optimizer/`, `analog_agent/analysis/report.py`
+**Goal:** Run head-to-head baselines and ablations under identical simulation budgets and generate publication-grade statistical tables and plots for the FYP thesis.
+
+- [x] **P5.1 — Implement Baseline Runners & Ablation Toggles Under Identical Budgets**
+  - *Target:* `analog_agent/optimizer/baselines.py`, `analog_agent/cli.py`, `tests/test_baselines.py`
+  - *Scope:* Implement random search, standard Bayesian optimization, and naive zero-shot LLM prompting (without physics diagnostics or ledger memory) under identical simulation budgets, plus 1–2 ablation toggles (e.g., no physics diagnostics, no ledger memory), all writing the unified `IterationRecord` telemetry schema.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_baselines.py -v` passes (Pass: all baselines and ablations obey identical simulation budgets and emit valid telemetry JSONL).
+
+- [x] **P5.2 — Statistical Analysis, Markdown/LaTeX Tables & Publication-Grade Plots**
+  - *Target:* `analog_agent/analysis/report.py`, `tests/test_report.py`
+  - *Scope:* Build `analog_agent/analysis/report.py` to compute and export Markdown/LaTeX tables and publication-grade Matplotlib plots covering:
+    - **Efficiency & Cost:** Pass Rate + 95% Wilson CI, Median & IQR (iterations, runtime, tokens, cost, FoM), Expected Running Time ($\text{ERT}$), latency share (`LLM` vs. `Spectre` vs. `Bridge`), prompt token growth slope, and Mann-Whitney $U$ / Fisher's Exact $p$-values.
+    - **Physical Health & Multi-Objective Scaling:** Total Active Gate Area ($\sum W \cdot L$), Minimum Saturation Margin ($\min(V_{DS} - V_{DS,\text{sat}})$), $\pm 5\%$ Sizing Sensitivity Retention Rate, Normalized Ratio to Reference Sizing ($\text{FoM}_{\text{AI}} / \text{FoM}_{\text{ref}}$ and $\text{Area}_{\text{AI}} / \text{Area}_{\text{ref}}$), **Pareto Hypervolume Indicator**, and **Dimensionality Scaling Curve** (median simulations vs. tunable parameter count $D$).
+    - **Agent Trajectory & Reasoning Quality:** **Directional Step Accuracy (%)**, **Self-Correction Recovery Rate (%)**, and **Redundant Proposal / Oscillation Rate (%)**.
+  - *Verify:* `.venv\Scripts\python.exe -m pytest tests/test_report.py -v` passes (Pass: synthetic multi-trial ledgers produce verified statistical summaries, Markdown/LaTeX tables, and valid Matplotlib figures).

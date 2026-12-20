@@ -25,6 +25,8 @@ dev = [
     "paramiko>=3.5",
     "PySocks>=1.7.1",
 ]
+# Optional thesis plotting dependencies (report.py also provides a pure-Python SVG fallback).
+analysis = ["matplotlib>=3.8"]
 
 [project.scripts]
 analog-agent = "analog_agent.cli:main"

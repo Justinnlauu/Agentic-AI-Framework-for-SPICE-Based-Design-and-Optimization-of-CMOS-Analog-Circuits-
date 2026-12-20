@@ -1,0 +1,168 @@
+project_name: tier1_common_source
+circuit_type: common_source_amp
+tier: tier1
+tunable_dim_d: 5
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 0.00012
+target_ratio: 1.0
+v_out_nom_v: 0.6
+v_cas_bias_v: null
+temp_c: 27.0
+compliance_tol_pct: 5.0
+dut_netlist: netlist/dut/common_source.scs
+tb_netlists:
+  - netlist/tb/tb_common_source.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  v_in_cm: 0.55
+  c_load: 5.0e-13
+  temp_c: 27.0
+device_roles:
+  - inst: MN_IN
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Common-source NMOS amplifying device
+  - inst: MP_LOAD
+    expected_region: saturation
+    min_sat_margin_v: 0.05
+    role_note: Active PMOS current-source load
+metric_extractors:
+  - name: gain_db
+    kind: ac_gain_db
+    signal: vout
+  - name: bw_3db_hz
+    kind: ac_bw_3db_hz
+    signal: vout
+  - name: ugbw_hz
+    kind: ac_ugbw_hz
+    signal: vout
+  - name: p_dc_w
+    kind: dc_power_w
+    signal: V_VDD:p
+  - name: v_out_dc_v
+    kind: dc_scalar
+    signal: vout
+  - name: v_swing_v
+    kind: expr
+    options:
+      formula: min(v_out_dc_v, 1.2 - v_out_dc_v) * 2.0
+  - name: fom_gbw_per_mw
+    kind: expr
+    options:
+      formula: (ugbw_hz / 1e6) / max(p_dc_w * 1e3, 1e-6)
+custom_analyzer: null
+parameters:
+  - name: w_in
+    min_val: 4.0e-07
+    max_val: 8.0e-05
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_IN:w
+  - name: l_in
+    min_val: 6.0e-08
+    max_val: 2.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MN_IN:l
+  - name: w_load
+    min_val: 4.0e-07
+    max_val: 8.0e-05
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_LOAD:w
+  - name: l_load
+    min_val: 6.0e-08
+    max_val: 2.0e-06
+    grid: 5.0e-09
+    kind: float
+    unit: m
+    cdf_targets:
+      - MP_LOAD:l
+  - name: v_bp
+    min_val: 0.2
+    max_val: 0.95
+    grid: 0.005
+    kind: float
+    unit: V
+    cdf_targets: []
+constraints:
+  - metric: gain_db
+    op: ">="
+    target: 20.0
+    weight: 2.0
+    hard: true
+    unit: dB
+    tolerance: 0.0
+    category: dc_gain
+  - metric: ugbw_hz
+    op: ">="
+    target: 50000000.0
+    weight: 1.5
+    hard: true
+    unit: Hz
+    tolerance: 0.0
+    category: ugbw
+  - metric: p_dc_w
+    op: <=
+    target: 0.00025
+    weight: 1.5
+    hard: true
+    unit: W
+    tolerance: 0.0
+    category: power_ceiling
+  - metric: v_swing_v
+    op: ">="
+    target: 0.5
+    weight: 1.5
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: output_swing
+  - metric: min_sat_margin_v
+    op: ">="
+    target: 0.05
+    weight: 3.0
+    hard: true
+    unit: V
+    tolerance: 0.0
+    category: min_sat_margin
+objective_metric: fom_gbw_per_mw
+objective_sense: max
+fom_definition:
+  name: gbw_per_mw
+  metric: fom_gbw_per_mw
+  sense: max
+  formula: (ugbw_hz / 1e6) / (p_dc_w * 1e3)
+  unit: MHz/mW
+reference_baseline:
+  fom_ref: 1250.0
+  area_ref_um2: 4.32
+  params:
+    w_in: 8.0e-06
+    l_in: 1.8e-07
+    w_load: 1.6e-05
+    l_load: 1.8e-07
+    v_bp: 0.65
+  metrics:
+    gain_db: 24.0
+    ugbw_hz: 180000000.0
+    p_dc_w: 0.000144
+    v_swing_v: 0.7
+    min_sat_margin_v: 0.1
+    fom_gbw_per_mw: 1250.0
+  notes: Hand-calculated 65nm-class textbook sizing (nominal 27C, CL=500fF, ID~120uA, Area=8*0.18+16*0.18=4.32um^2).
+initial_params:
+  w_in: 8.0e-06
+  l_in: 1.8e-07
+  w_load: 1.6e-05
+  l_load: 1.8e-07
+  v_bp: 0.65

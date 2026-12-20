@@ -1,0 +1,12 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 temp_c=27 w_amp_in=8u w_amp_ld=8u w_pmir=10u l_mir=400n r_ptat=10k r_ctat=80k r_out=40k v_bn=0.5
+
+// Fallback placeholder models (replace via discover-pdk / export-and-split for live PDK runs)
+model nch bsim4 type=n
+model pch bsim4 type=p
+model pnp_sub bjt type=pnp is=1e-16 bf=10
+
+include "../dut/bandgap_ref.scs"
+include "../tb/tb_bandgap_ref.scs"

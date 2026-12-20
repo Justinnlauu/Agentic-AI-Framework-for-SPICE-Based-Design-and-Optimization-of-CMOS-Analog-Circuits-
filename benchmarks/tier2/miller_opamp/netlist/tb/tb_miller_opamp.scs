@@ -1,0 +1,15 @@
+// Testbench for Two-Stage Miller Op-Amp (Nominal 27C: DC OP + Open-Loop AC Bode)
+V_VDD (vdd 0) vsource dc=vdd_val type=dc
+V_VSS (vss 0) vsource dc=0 type=dc
+V_INP (vinp 0) vsource dc=v_in_cm mag=0.5 phase=0 type=dc
+V_INN (vinn 0) vsource dc=v_in_cm mag=0.5 phase=180 type=dc
+V_BN (vbn 0) vsource dc=v_bn type=dc
+C_LOAD (vout 0) capacitor c=c_load
+I_DUT (vinp vinn vout vbn vdd vss) miller_opamp w_in=w_in l_in=l_in w_load=w_load l_load=l_load w_tail=w_tail w_out_p=w_out_p w_out_n=w_out_n c_c=c_c r_z=r_z
+
+simulatorOptions options reltol=1e-4 vabstol=1e-6 iabstol=1e-12 temp=temp_c tnom=27
+dcOp dc write="spectre.dc" maxiters=150 maxsteps=10000 annotate=status
+dcOpInfo info what=oppoint where=rawfile
+ac ac start=10 stop=10G dec=20 annotate=status
+save vinp vinn vout V_VDD:p I_DUT.MN_INP:oppoint I_DUT.MN_INN:oppoint I_DUT.MP_LD1:oppoint I_DUT.MP_LD2:oppoint I_DUT.MN_TAIL:oppoint I_DUT.MP_OUT:oppoint I_DUT.MN_OUT:oppoint
+saveOptions options save=selected
