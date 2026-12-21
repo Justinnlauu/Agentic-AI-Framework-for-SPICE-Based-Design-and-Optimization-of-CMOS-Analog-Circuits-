@@ -75,7 +75,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/topology_diagram.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/topology_diagram.png",
     "image_width": 460
   },
   {
@@ -89,7 +89,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_top.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_top.png",
     "image_width": 460
   },
   {
@@ -167,7 +167,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_diff_in.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_diff_in.png",
     "image_width": 460
   },
   {
@@ -194,7 +194,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_comp.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_comp.png",
     "image_width": 460
   },
   {
@@ -222,7 +222,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_cs_out.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_mod_miller_cs_out.png",
     "image_width": 460
   },
   {
@@ -363,7 +363,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_adel_viva_miller_bode.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/vb_adel_viva_miller_bode.png",
     "image_width": 460
   },
   {
@@ -377,7 +377,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/bode_response.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/bode_response.png",
     "image_width": 460
   },
   {
@@ -494,7 +494,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/op_headroom.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/05_additional_benchmarks/miller_opamp/figures/op_headroom.png",
     "image_width": 460
   },
   {

@@ -37,6 +37,7 @@ WORK/
 *.noise
 *.ahdlSimDB/
 *.png
+!reports/**/*.png
 *.pdf
 *.svg
 

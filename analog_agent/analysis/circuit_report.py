@@ -1190,7 +1190,7 @@ def markdown_to_gdocs_batch_ops(
             url = image_base_url.rstrip("/") + "/" + fpath.name
             ops.append({
                 "op": "insert-image",
-                "image_url": url,
+                "image_uri": url,
                 "image_width": image_width_pt,
                 "anchor_heading": anchor_title,
             })

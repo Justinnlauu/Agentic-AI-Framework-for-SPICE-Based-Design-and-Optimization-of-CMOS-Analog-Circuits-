@@ -79,7 +79,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/topology_diagram.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/topology_diagram.png",
     "image_width": 460
   },
   {
@@ -129,7 +129,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/c01_diode_load.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/c01_diode_load.png",
     "image_width": 460
   },
   {
@@ -203,7 +203,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/vb_adel_viva_01_diode_load.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/vb_adel_viva_01_diode_load.png",
     "image_width": 460
   },
   {
@@ -217,7 +217,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/bode_response.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/bode_response.png",
     "image_width": 460
   },
   {
@@ -279,7 +279,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/op_headroom.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/op_headroom.png",
     "image_width": 460
   },
   {

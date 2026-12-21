@@ -75,7 +75,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/topology_diagram.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/topology_diagram.png",
     "image_width": 460
   },
   {
@@ -125,7 +125,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/c11_subthreshold_2t_ref.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/c11_subthreshold_2t_ref.png",
     "image_width": 460
   },
   {
@@ -207,7 +207,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/vb_adel_viva_11_subthreshold_2t_ref.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/vb_adel_viva_11_subthreshold_2t_ref.png",
     "image_width": 460
   },
   {
@@ -221,7 +221,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/dc_sweep.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/dc_sweep.png",
     "image_width": 460
   },
   {
@@ -283,7 +283,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/op_headroom.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/op_headroom.png",
     "image_width": 460
   },
   {

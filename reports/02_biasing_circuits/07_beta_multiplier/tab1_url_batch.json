@@ -75,7 +75,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/topology_diagram.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/topology_diagram.png",
     "image_width": 460
   },
   {
@@ -125,7 +125,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/c07_beta_multiplier.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/c07_beta_multiplier.png",
     "image_width": 460
   },
   {
@@ -199,7 +199,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/vb_adel_viva_07_beta_multiplier.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/vb_adel_viva_07_beta_multiplier.png",
     "image_width": 460
   },
   {
@@ -213,7 +213,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/dc_sweep.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/dc_sweep.png",
     "image_width": 460
   },
   {
@@ -308,7 +308,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/op_headroom.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/op_headroom.png",
     "image_width": 460
   },
   {

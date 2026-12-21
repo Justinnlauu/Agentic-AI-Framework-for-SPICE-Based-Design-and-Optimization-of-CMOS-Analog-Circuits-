@@ -79,7 +79,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/topology_diagram.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/topology_diagram.png",
     "image_width": 460
   },
   {
@@ -93,7 +93,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_top.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_top.png",
     "image_width": 460
   },
   {
@@ -170,7 +170,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_diff_in.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_diff_in.png",
     "image_width": 460
   },
   {
@@ -198,7 +198,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_fold_cas.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_fold_cas.png",
     "image_width": 460
   },
   {
@@ -226,7 +226,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_nmos_load.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/c10_folded_nmos_load.png",
     "image_width": 460
   },
   {
@@ -316,7 +316,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/vb_adel_viva_10_folded_cascode.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/vb_adel_viva_10_folded_cascode.png",
     "image_width": 460
   },
   {
@@ -330,7 +330,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/bode_response.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/bode_response.png",
     "image_width": 460
   },
   {
@@ -491,7 +491,7 @@
   },
   {
     "op": "insert-image",
-    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/op_headroom.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/03_amplifier_topologies/10_folded_cascode/figures/op_headroom.png",
     "image_width": 460
   },
   {
