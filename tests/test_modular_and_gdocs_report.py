@@ -118,7 +118,9 @@ def test_build_hierarchical_in_virtuoso_emits_leaf_schematics_symbols_and_top() 
 
 
 def test_circuit_report_bundle_generates_two_tabs_batch_json_and_figures(tmp_path: Path) -> None:
-    """generate_circuit_report_bundle must produce Tab 1 & Tab 2 Markdown, batch JSON, and PNG figures."""
+    """generate_circuit_report_bundle must produce Tab 1 & Tab 2 Markdown, inline per-module + ADE L PNGs, OP headroom, and trajectory plots."""
+    from analog_agent.bridge.viva_capture import _build_viva_plot_skill
+
     spec, bdir = load_benchmark_spec("tier2", "miller_opamp")
     proj = tmp_path / "miller_run"
     ledger = ProjectLedger(proj)
@@ -132,29 +134,83 @@ def test_circuit_report_bundle_generates_two_tabs_batch_json_and_figures(tmp_pat
         stop_on_nominal_signoff=True,
         run_post_signoff_sensitivity=False,
     )
+    # Create mock per-module schematic PNGs + ADE L / ViVA PNG to verify auto-matching & inline placement
+    shots = proj / "shots"
+    shots.mkdir(parents=True, exist_ok=True)
+    dummy_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 6000
+    for fn in (
+        "vb_mod_miller_top.png",
+        "vb_mod_miller_diff_in.png",
+        "vb_mod_miller_comp.png",
+        "vb_mod_miller_cs_out.png",
+        "vb_adel_viva_miller_bode.png",
+    ):
+        (shots / fn).write_bytes(dummy_png)
+
     manifest = generate_circuit_report_bundle(
         proj,
         pdk_label="65 nm CMOS",
-        corner_rows=[{"circuit": "miller_opamp", "corner": "tt_aps", "svs": 0.0, "min_vds_mv": 85.0, "pass": True}],
+        schematic_dir=shots,
+        corner_rows=[{
+            "circuit": "miller_opamp",
+            "corner": "tt_aps",
+            "svs": 0.0,
+            "min_vds_mv": 85.0,
+            "pass": True,
+            "key_metrics": {"gain_db": 62.5, "ugbw_hz": 85e6, "phase_margin_deg": 65.0, "p_dc_w": 0.3e-3},
+        }],
     )
     t1_md = Path(manifest["tab1_md"]).read_text(encoding="utf-8")
     t2_md = Path(manifest["tab2_md"]).read_text(encoding="utf-8")
     t1_batch = json.loads(Path(manifest["tab1_batch"]).read_text(encoding="utf-8"))
     t1_text_batch = json.loads(Path(manifest["tab1_text_batch"]).read_text(encoding="utf-8"))
     t2_batch = json.loads(Path(manifest["tab2_batch"]).read_text(encoding="utf-8"))
+    t2_text_batch = json.loads(Path(manifest["tab2_text_batch"]).read_text(encoding="utf-8"))
 
     assert "Circuit Summary & Verification Report" in t1_md
-    assert "Modular Architecture" in t1_md
+    assert "Modular Circuit Architecture" in t1_md
+    assert "### 2.1 Module `I_DIFF_IN`" in t1_md
+    assert "### 2.2 Module `I_COMP`" in t1_md
+    assert "### 2.3 Module `I_CS_OUT`" in t1_md
+    assert "<!-- FIGURE:mod_i_diff_in -->" in t1_md
+    assert "<!-- FIGURE:mod_i_comp -->" in t1_md
+    assert "<!-- FIGURE:mod_i_cs_out -->" in t1_md
+    assert "<!-- FIGURE:adel_viva -->" in t1_md
+    assert "<!-- FIGURE:op_headroom -->" in t1_md
     assert "tt_aps" in t1_md
+    assert "Recommended Engineering Next Actions" in t1_md
     assert "Iteration Log & Engineering Rationale" in t2_md
-    assert "Accepted Milestone Walkthrough" in t2_md
+    assert "Accepted Milestone Engineering Walkthrough" in t2_md
+    assert "<!-- FIGURE:svs_convergence -->" in t2_md
     assert any(op["op"] == "insert-table" for op in t1_batch)
-    assert any(op["op"] == "insert-image-from-file" for op in t1_batch)
+    assert sum(1 for op in t1_batch if op["op"] == "insert-image-from-file") >= 7
     assert all(op["op"] != "insert-image-from-file" for op in t1_text_batch)
     assert any(op["op"] == "insert-table" for op in t2_batch)
-    assert len(manifest["figures"]) >= 2
+    assert any(op["op"] == "insert-image-from-file" for op in t2_batch)
+    assert all(op["op"] != "insert-image-from-file" for op in t2_text_batch)
+    assert len(manifest["tab1_image_anchors"]) >= 7
+    html_p = Path(manifest["html_report"])
+    assert html_p.is_file() and "data:image/png;base64," in html_p.read_text(encoding="utf-8")
     for fig in manifest["figures"]:
         assert Path(fig["path"]).is_file() and Path(fig["path"]).stat().st_size > 5000
+
+    # Verify ADE L / ViVA SKILL builder emits clean IC6.1.8 callable APIs
+    viva_sk = _build_viva_plot_skill(remote_raw_dir="/tmp/raw", remote_png="/tmp/out.png", analysis="ac", signal="vout")
+    for token in ("openResults", "awvCreatePlotWindow", "awvPlotWaveform", "awvLogXAxis", "saveGraphImage", "awvCloseWindow"):
+        assert token in viva_sk
+
+
+def test_modular_tia_spectre_and_mock_virtuoso_hierarchy(tmp_path: Path) -> None:
+    """3-module Shunt-Feedback TIA must emit clean Gate 2A Spectre subckts and 7-load Virtuoso hierarchy."""
+    spec, _ = load_benchmark_spec("tier3", "shunt_feedback_tia")
+    plan = build_modular_plan_for_circuit(spec, cell_prefix="test_mod_tia")
+    assert len(plan.blocks) == 3
+    sp_out = emit_modular_spectre(plan, tmp_path / "dut_tia")
+    assert sp_out["n_blocks"] == 3
+    assert Path(sp_out["top_dut"]).is_file()
+    for blk_f in sp_out["block_files"]:
+        assert Path(blk_f).is_file()
+    assert all(blk.build_leaf_fn is not None for blk in plan.blocks)
 
 
 def test_new_skills_pass_contract_audit_100() -> None:

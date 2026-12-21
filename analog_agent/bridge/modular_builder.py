@@ -280,6 +280,111 @@ def _build_miller_comp_leaf(
     return tb
 
 
+def _build_tia_core_leaf(
+    lib: str,
+    cell: str,
+    pdk: PDKProfile,
+    params: Mapping[str, float],
+) -> TopologySchematicBuilder:
+    """Push-pull CMOS inverting core amplifier for wideband Shunt-Feedback TIA."""
+    nmos = pdk.nmos or PDKDeviceProfile(lib="analogLib", cell="nmos4")
+    pmos = pdk.pmos or PDKDeviceProfile(lib="analogLib", cell="pmos4")
+    w_n = float(params.get("w_n_core", 24.0e-6))
+    w_p = float(params.get("w_p_core", 36.0e-6))
+    l_c = max(float(params.get("l_core", 130.0e-9)), 130.0e-9)
+
+    cdf_n, pas_n = _mos_cdf_params(nmos, w_n, l_c, nf=6)
+    cdf_p, pas_p = _mos_cdf_params(pmos, w_p, l_c, nf=8)
+
+    tb = TopologySchematicBuilder(lib, cell)
+    x_col = 2.25
+    y_vss, y_n, y_p, y_vdd = 0.0, 1.25, 2.75, 4.0
+    tb.add_rails(x_left=0.5, x_right=3.75, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_col), vss_x_span=(0.5, x_col))
+
+    m_n = tb.add_mos(
+        nmos.lib, nmos.cell, "MN_CORE", x_col, y_n,
+        polarity="nmos", gate_side="L", drain="N_CORE", gate="IIN", source="VSS", bulk="VSS",
+        params=cdf_n, run_pas_init=pas_n, wire_source_to_y=y_vss, bulk_tie_to_source=True,
+    )
+    m_p = tb.add_mos(
+        pmos.lib, pmos.cell, "MP_CORE", x_col, y_p,
+        polarity="pmos", gate_side="L", drain="N_CORE", gate="IIN", source="VDD", bulk="VDD",
+        params=cdf_p, run_pas_init=pas_p, wire_source_to_y=y_vdd, bulk_tie_to_source=True,
+    )
+    tb.add_wire_terms(m_n, "G", m_p, "G", mode="hv", net="IIN")
+    tb.add_pin("IIN", "input", 0.5, 2.0, connect_to=(x_col - 0.5, 2.0))
+    tb.add_wire_term_to_pt(m_n, "G", (x_col - 0.5, 2.0), mode="hv", net="IIN")
+    tb.add_wire_terms(m_n, "D", m_p, "D", mode="vh", net="N_CORE")
+    tb.add_pin("N_CORE", "output", 3.75, 2.0, connect_to=(x_col, 2.0))
+    return tb
+
+
+def _build_tia_fb_peak_leaf(
+    lib: str,
+    cell: str,
+    _pdk: PDKProfile,
+    params: Mapping[str, float],
+) -> TopologySchematicBuilder:
+    """Shunt feedback resistor R_FB + series peaking inductor L_PK (analogLib res + ind)."""
+    r_fb = float(params.get("r_fb", 1200.0))
+    l_pk = float(params.get("l_pk", 1.5e-9))
+
+    tb = TopologySchematicBuilder(lib, cell)
+    y_sig = 1.5
+    r_inst = tb.add_passive_h(
+        "analogLib", "res", "R_FB", 1.75, y_sig,
+        params={"r": format_eng(r_fb)},
+    )
+    l_inst = tb.add_passive_h(
+        "analogLib", "ind", "L_PK", 3.25, y_sig,
+        params={"l": format_eng(l_pk)},
+    )
+    tb.add_wire_terms(r_inst, "MINUS", l_inst, "PLUS", mode="hv", net="N_FB")
+    tb.add_pin("IN_FB", "inputOutput", 0.5, y_sig)
+    tb.add_wire_term_to_pt(r_inst, "PLUS", (0.5, y_sig), mode="hv", net="IN_FB")
+    tb.add_pin("OUT_FB", "inputOutput", 4.5, y_sig)
+    tb.add_wire_term_to_pt(l_inst, "MINUS", (4.5, y_sig), mode="hv", net="OUT_FB")
+    return tb
+
+
+def _build_tia_out_buf_leaf(
+    lib: str,
+    cell: str,
+    pdk: PDKProfile,
+    params: Mapping[str, float],
+) -> TopologySchematicBuilder:
+    """NMOS source-follower output buffer + active bias sink (MN_BUF, MN_BSINK)."""
+    nmos = pdk.nmos or PDKDeviceProfile(lib="analogLib", cell="nmos4")
+    w_buf = float(params.get("w_buf", 20.0e-6))
+    w_bsink = float(params.get("w_bsink", 16.0e-6))
+    l_buf = max(float(params.get("l_buf", 130.0e-9)), 130.0e-9)
+
+    cdf_buf, pas_b = _mos_cdf_params(nmos, w_buf, l_buf, nf=6)
+    cdf_snk, pas_s = _mos_cdf_params(nmos, w_bsink, l_buf, nf=6)
+
+    tb = TopologySchematicBuilder(lib, cell)
+    x_col = 2.25
+    y_vss, y_n, y_p, y_vdd = 0.0, 1.25, 2.75, 4.0
+    tb.add_rails(x_left=0.5, x_right=3.75, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_col), vss_x_span=(0.5, x_col))
+
+    m_sink = tb.add_mos(
+        nmos.lib, nmos.cell, "MN_BSINK", x_col, y_n,
+        polarity="nmos", gate_side="L", drain="VOUT", gate="VBBUF", source="VSS", bulk="VSS",
+        params=cdf_snk, run_pas_init=pas_s, wire_source_to_y=y_vss, bulk_tie_to_source=True,
+    )
+    m_buf = tb.add_mos(
+        nmos.lib, nmos.cell, "MN_BUF", x_col, y_p,
+        polarity="nmos", gate_side="L", drain="VDD", gate="VIN_BUF", source="VOUT", bulk="VSS",
+        params=cdf_buf, run_pas_init=pas_b, wire_drain_to_y=y_vdd, bulk_tie_to_source=False,
+    )
+    tb.add_wire_term_to_pt(m_buf, "B", (x_col + 0.5, y_vss), mode="hv", net="VSS")
+    tb.add_pin("VIN_BUF", "input", 0.5, y_p, connect_to=(x_col - 0.25, y_p))
+    tb.add_pin("VBBUF", "input", 0.5, y_n, connect_to=(x_col - 0.25, y_n))
+    tb.add_wire_terms(m_sink, "D", m_buf, "S", mode="vh", net="VOUT")
+    tb.add_pin("VOUT", "output", 3.75, 2.0, connect_to=(x_col, 2.0))
+    return tb
+
+
 # ---------------------------------------------------------------------------
 # Pre-Built Modular Architecture Plans (Tier 1-3 Complex Analog Circuits)
 # ---------------------------------------------------------------------------
@@ -543,46 +648,78 @@ def build_modular_plan_for_circuit(
         return HierarchicalCircuitPlan(
             top_cell=f"{prefix}_top",
             circuit_type=spec.circuit_type,
-            title="Shunt-Feedback Broadband TIA (3-Module Architecture)",
+            title="Shunt-Feedback Broadband TIA (3-Module Hierarchical Architecture)",
             blocks=[
                 SubBlockSpec(
                     inst_name="I_CORE_AMP",
                     cell_name=f"{prefix}_core_amp",
-                    title="Inverting CMOS Core Amplifier",
+                    title="Stage 1: Inverting CMOS Push-Pull Core",
                     role="input_stage",
-                    inputs=["N_IN"],
-                    outputs=["N_CORE_OUT"],
+                    inputs=["IIN"],
+                    outputs=["N_CORE"],
+                    supplies=["VDD", "VSS"],
                     devices=["MN_CORE", "MP_CORE"],
-                    summary="High-ft push-pull CMOS transconductance core driving wideband output node.",
+                    summary="High-ft push-pull CMOS transconductance core driving wideband intermediate node N_CORE.",
+                    spectre_ports=["iin", "n_core", "vdd", "vss"],
+                    spectre_params={"w_n_core": "24u", "w_p_core": "36u", "l_core": "65n"},
+                    spectre_body=[
+                        "MN_CORE (n_core iin vss vss) nch w=w_n_core l=l_core nf=8 m=1",
+                        "MP_CORE (n_core iin vdd vdd) pch w=w_p_core l=l_core nf=12 m=1",
+                    ],
+                    build_leaf_fn=_build_tia_core_leaf,
                 ),
                 SubBlockSpec(
                     inst_name="I_FB_PEAK",
                     cell_name=f"{prefix}_fb_peak",
-                    title="Shunt Feedback & Inductive Peaking",
+                    title="Shunt Feedback & Inductive Peaking Network",
                     role="compensation",
-                    inputs=["N_CORE_OUT"],
-                    outputs=["N_IN", "VOUT"],
+                    inputs=["IN_FB"],
+                    outputs=["OUT_FB"],
+                    supplies=[],
                     devices=["R_FB", "L_PK"],
-                    summary="Transimpedance feedback resistor R_fb + series peaking inductor L_pk extending BW > 5 GHz.",
+                    summary="Transimpedance feedback resistor R_fb + series peaking inductor L_pk extending bandwidth > 5 GHz.",
+                    spectre_ports=["in_fb", "out_fb"],
+                    spectre_params={"r_fb": "1.2k", "l_pk": "1.5n"},
+                    spectre_body=[
+                        "R_FB (in_fb n_fb) resistor r=r_fb",
+                        "L_PK (n_fb out_fb) inductor l=l_pk",
+                    ],
+                    build_leaf_fn=_build_tia_fb_peak_leaf,
                 ),
                 SubBlockSpec(
                     inst_name="I_OUT_BUF",
                     cell_name=f"{prefix}_out_buf",
-                    title="Source-Follower / Output Buffer",
+                    title="Stage 2: Source-Follower Output Buffer",
                     role="gain_stage",
-                    inputs=["N_CORE_OUT", "VBN"],
+                    inputs=["VIN_BUF", "VBBUF"],
                     outputs=["VOUT"],
+                    supplies=["VDD", "VSS"],
                     devices=["MN_BUF", "MN_BSINK"],
-                    summary="Low-Z output buffer isolating capacitive load from core TIA pole.",
+                    summary="Low-Z NMOS source-follower output buffer isolating capacitive load from core TIA pole.",
+                    spectre_ports=["vin_buf", "vbbuf", "vout", "vdd", "vss"],
+                    spectre_params={"w_buf": "20u", "w_bsink": "16u", "l_buf": "100n"},
+                    spectre_body=[
+                        "MN_BUF (vdd vin_buf vout vss) nch w=w_buf l=l_buf nf=8 m=1",
+                        "MN_BSINK (vout vbbuf vss vss) nch w=w_bsink l=l_buf nf=8 m=1",
+                    ],
+                    build_leaf_fn=_build_tia_out_buf_leaf,
                 ),
             ],
-            top_pins=[("IIN", "input"), ("VBN", "input"), ("VOUT", "output"), ("VDD", "inputOutput"), ("VSS", "inputOutput")],
-            connections={},
+            top_pins=[("IIN", "input"), ("VBBUF", "input"), ("VOUT", "output"), ("VDD", "inputOutput"), ("VSS", "inputOutput")],
+            connections={
+                "I_CORE_AMP": {"IIN": "IIN", "N_CORE": "N_CORE", "VDD": "VDD", "VSS": "VSS"},
+                "I_FB_PEAK": {"IN_FB": "IIN", "OUT_FB": "N_CORE"},
+                "I_OUT_BUF": {"VIN_BUF": "N_CORE", "VBBUF": "VBBUF", "VOUT": "VOUT", "VDD": "VDD", "VSS": "VSS"},
+            },
             inter_stage_nets=[
-                ("I_CORE_AMP", "I_OUT_BUF", "N_CORE_OUT"),
-                ("I_CORE_AMP", "I_FB_PEAK", "N_IN / N_CORE_OUT (Shunt FB)"),
+                ("I_CORE_AMP", "I_OUT_BUF", "N_CORE"),
+                ("I_CORE_AMP", "I_FB_PEAK", "IIN / N_CORE (Shunt FB)"),
             ],
             params=p,
+            notes=[
+                "Intermediate core node N_CORE is exposed at top level so peaking resonance and buffer isolation can be probed independently.",
+                "Inductive-peaking shunt feedback module (I_FB_PEAK) is decoupled from the active core for rapid R_fb / L_pk bandwidth tuning.",
+            ],
         )
 
     # Generic fallback plan for Tier-1 or custom topologies

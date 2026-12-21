@@ -14,7 +14,7 @@
 |---|---:|---:|---:|---|
 | `analog-circuit-verify` | 100.0 | 100.0 | **100.0** | Gate 2A lint: 16/16 DUT/TB decks clean (100.0%) |
 | `analog-design-orchestrator` | 100.0 | 100.0 | **100.0** | 8/8 benchmark circuits verified (100.0%) |
-| `analog-gdocs-report` | 100.0 | 100.0 | **100.0** | 2-tab report bundle on `miller_opamp`: Tab 1 summary + Tab 2 iteration rationale + 2 high-DPI PNG figures & Docs batch JSONs verified |
+| `analog-gdocs-report` | 100.0 | 100.0 | **100.0** | 2-tab report bundle on `miller_opamp`: Tab 1 summary + Tab 2 iteration rationale + 4 high-DPI PNG figures & Docs batch JSONs verified |
 | `analog-hierarchical-modular` | 100.0 | 100.0 | **100.0** | 3-module `miller_opamp`: 3 leaf Spectre subckts + top DUT, Virtuoso symbol SKILL (`dbCreateTerm`), and hierarchy diagram PNG verified |
 | `analog-measure-analyze` | 100.0 | 100.0 | **100.0** | 8/8 benchmark circuits verified (100.0%) |
 | `analog-pdk-grounding` | 100.0 | 100.0 | **100.0** | 8/8 benchmark circuits verified (100.0%) |

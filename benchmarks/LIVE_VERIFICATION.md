@@ -115,22 +115,26 @@ Live hardware verification across both **65 nm CMOS GP** and **130 nm CMOS PAS**
 
 ## 6. Live Hierarchical Modular Circuit Build (Virtuoso IC6.1.8) & Two-Tab Google Docs Publishing
 
-### A. Live Cadence Virtuoso 3-Module Hierarchical Two-Stage Miller Op-Amp (`analog-hierarchical-modular`)
+### A. Live Cadence Virtuoso 3-Module Hierarchical Circuits (`analog-hierarchical-modular`)
 
-Executed `build_hierarchical_in_virtuoso` (`analog_agent/bridge/modular_builder.py`) bottom-up on live **Cadence Virtuoso IC6.1.8** with shared-CIW dialog guard enabled (`status = clear`), generating 3 independent functional leaf schematics, 3 textbook box `symbol` views, and 1 left-to-right top-level hierarchical assembly (all visually verified via `capture_schematic_cell` PNG exports):
+Executed `build_hierarchical_in_virtuoso` (`analog_agent/bridge/modular_builder.py`) and `capture_hierarchy_schematics` (`analog_agent/bridge/viva_capture.py`) bottom-up on live **Cadence Virtuoso IC6.1.8** with shared-CIW dialog guard enabled (`status = clear`) across **two complete multi-stage topologies** (8 schematic cells + 6 auto-generated box symbols, all **0 `schCheck` errors**, every single module screenshot captured and visually verified):
 
-| Cell | View(s) Built | Functional Role | `schCheck` Errors | `schCheck` Warnings | Status |
-| :--- | :--- | :--- | :---: | :---: | :---: |
-| `vb_mod_miller_diff_in` | `schematic` + `symbol` | Stage 1: 5T NMOS diff pair + active PMOS mirror + tail | **0** | 0 | **PASS** |
-| `vb_mod_miller_comp` | `schematic` + `symbol` | Isolated Miller `C_c` + nulling `R_z` compensation block | **0** | 2* | **PASS** |
-| `vb_mod_miller_cs_out` | `schematic` + `symbol` | Stage 2: Class-A PMOS CS output + NMOS bias sink | **0** | 0 | **PASS** |
-| `vb_mod_miller_top` | `schematic` (hierarchical) | Top-level left-to-right assembly (`I_DIFF_IN -> I_COMP -> I_CS_OUT`) | **0** | 4* | **PASS** |
+| Circuit | Cell | View(s) Built | Functional Role | `schCheck` Errors | Status |
+| :--- | :--- | :--- | :--- | :---: | :---: |
+| Miller Op-Amp | `vb_mod_miller_diff_in` | `schematic` + `symbol` | Stage 1: 5T NMOS diff pair + active PMOS mirror + tail | **0** | **PASS** |
+| Miller Op-Amp | `vb_mod_miller_comp` | `schematic` + `symbol` | Isolated Miller `C_c` + nulling `R_z` compensation block | **0** | **PASS** |
+| Miller Op-Amp | `vb_mod_miller_cs_out` | `schematic` + `symbol` | Stage 2: Class-A PMOS CS output + NMOS bias sink | **0** | **PASS** |
+| Miller Op-Amp | `vb_mod_miller_top` | `schematic` (hierarchical) | Top-level left-to-right assembly (`I_DIFF_IN -> I_COMP -> I_CS_OUT`) | **0** | **PASS** |
+| Broadband TIA | `vb_mod_tia_core_amp` | `schematic` + `symbol` | Stage 1: Push-pull inverting CMOS core (`MN_CORE`, `MP_CORE`) | **0** | **PASS** |
+| Broadband TIA | `vb_mod_tia_fb_peak` | `schematic` + `symbol` | Isolated shunt feedback `R_FB` + series peaking `L_PK` | **0** | **PASS** |
+| Broadband TIA | `vb_mod_tia_out_buf` | `schematic` + `symbol` | Stage 2: NMOS source-follower output buffer + bias sink | **0** | **PASS** |
+| Broadband TIA | `vb_mod_tia_top` | `schematic` (hierarchical) | Top-level left-to-right assembly (`I_CORE_AMP -> I_FB_PEAK -> I_OUT_BUF`) | **0** | **PASS** |
 
-*\*Passive `analogLib` cap/res pin-direction warnings only; zero connectivity, floating-net, or electrical errors across all 4 cells.*
+### B. Live Cadence ADE L / ViVA Waveform Capture & Upgraded Two-Tab Circuit Reports (`analog-gdocs-report`)
 
-### B. Live Two-Tab Google Docs Circuit Verification Reports (`analog-gdocs-report`)
+Executed `capture_adel_viva_graph` (`analog_agent/bridge/viva_capture.py`) directly on live **Cadence Virtuoso IC6.1.8 ADE L / ViVA XL** (`openResults` → `awvCreatePlotWindow` → `awvPlotWaveform` → `awvLogXAxis` → `saveGraphImage` → `awvCloseWindow`) and `analog-agent circuit-report` on both **65 nm CMOS GP** optimization runs (`tier2_miller_opamp` and `tier3_shunt_feedback_tia`):
 
-Executed `analog-agent circuit-report` + live `gdocs mutate batch` / `gdocs mutate insert-image-from-file` on two completed **65 nm CMOS GP** optimization runs (`tier3_shunt_feedback_tia` and 3-module `tier2_miller_opamp`):
-
-- **Tab 1 (`Summary & Verification Report`):** Populated atomically in pageless mode with auto-fitted tables (executive summary, modular architecture & inter-stage buses, winning sizing, nominal + PVT corner compliance, transistor OP & Pelgrom matching) and high-DPI PNG figure sections (`topology_diagram.png`, live Virtuoso `vb_mod_miller_{top,diff_in,cs_out}.png`, Spectre PSF `bode_response.png`, and `svs_convergence.png`). Inline PNG upload verified end-to-end via `gdocs mutate insert-image-from-file` (`topology_diagram.png` embedded cleanly; bulk multi-image uploads are subject to the shared plugin GCP project's `drive.googleapis.com` per-minute rate limit, so `tab1_text_batch.json` decouples pure-Docs publishing from Drive image uploads).
-- **Tab 2 (`Iteration Log & Rationale`):** Populated atomically on both live Google Docs with the complete 7-column iteration-by-iteration change table (`Iter`, `Phase`, `Targeted Metric`, `Parameter Changes`, `SVS`, `Accepted?`, `Rationale`) plus an accepted-milestone engineering walkthrough.
+- **Authentic ADE L / ViVA Screenshots Exported:** `vb_adel_viva_miller_bode.png` (55.2 KB) and `vb_adel_viva_tia_bode.png` (51.5 KB), visually inspected for crisp `Frequency (Hz)` log X-axis and Magnitude/Phase strip layout.
+- **Tab 1 (`Summary & Verification Report`):** Upgraded with analog Figure-of-Merit scorecard (`FoM_S`, TIA `ZT*BW/Pdc`), inline per-module subsections (`2.1`, `2.2`, `2.3`) placing **every module's Virtuoso schematic screenshot** directly under its breakdown, full multi-corner electrical metric matrix (`tt/+aps`, `ss/85°C`, `ff/-40°C`), live ADE L / ViVA graph + multi-corner overlaid AC Bode plot, MOSFET `Vds-Vdsat` & `gm/Id` headroom dashboard (`op_headroom.png`), bound-audit table, and physics-grounded next engineering actions.
+- **Tab 2 (`Iteration Log & Rationale`):** Upgraded with inline SVS convergence + parameter-evolution trajectory charts (`svs_convergence.png`, `param_trajectory.png`), phase-by-phase strategy efficiency table, 8-column iteration table with `Delta SVS` and clean rounded rationales, milestone walkthrough, and rejected-probe trade-off lessons.
+- **Self-Contained Offline HTML Report (`circuit_report.html`):** Every `circuit-report` bundle now also generates a single-file, print-to-PDF-ready 2-tab HTML report with all 10 high-DPI PNG screenshots (per-module Virtuoso schematics + ADE L / ViVA graphs + dashboards) base64-embedded inline, complementing the live Google Docs report even when the shared `gdocs` plugin GCP project hits transient `drive.googleapis.com` per-minute upload rate limits.

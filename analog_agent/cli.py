@@ -995,12 +995,20 @@ def _cmd_circuit_report(args: argparse.Namespace) -> int:
         loaded = json.loads(Path(args.corners_json).read_text(encoding="utf-8"))
         if isinstance(loaded, list):
             corner_rows = loaded
+    corner_raw_dirs: dict[str, str] = {}
+    for entry in (args.corner_raw_dir or []):
+        if "=" in entry:
+            lbl, path_s = entry.split("=", 1)
+            corner_raw_dirs[lbl.strip()] = path_s.strip()
     manifest = generate_circuit_report_bundle(
         args.project_dir,
         output_dir=args.output_dir,
         pdk_label=args.pdk_label,
         schematic_pngs=args.schematic_png or [],
+        schematic_dir=args.schematic_dir,
+        viva_png=args.viva_png,
         corner_rows=corner_rows,
+        corner_raw_dirs=corner_raw_dirs or None,
         raw_dir_override=args.raw_dir,
     )
     out: dict[str, Any] = {"manifest": manifest}
@@ -1271,7 +1279,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--output-dir", default=None, help="Output directory for report bundle (default: <project_dir>/report_bundle).")
     sp.add_argument("--pdk-label", default="65 nm CMOS", help="Clean generic process label for report header.")
     sp.add_argument("--schematic-png", action="append", default=[], help="Optional Virtuoso schematic PNG path(s) to embed in Tab 1.")
+    sp.add_argument("--schematic-dir", default=None, help="Directory of per-module Virtuoso schematic PNGs & ADE L / ViVA screenshots to auto-match.")
+    sp.add_argument("--viva-png", default=None, help="Optional live Cadence ADE L / ViVA waveform graph PNG path.")
     sp.add_argument("--corners-json", default=None, help="Optional JSON list of corner verification rows.")
+    sp.add_argument("--corner-raw-dir", action="append", default=[], help="Repeatable LABEL=PATH pairs for multi-corner PVT Bode overlay (e.g. 'tt/+aps=dir1').")
     sp.add_argument("--raw-dir", default=None, help="Optional explicit PSF raw directory for waveform plotting.")
     sp.add_argument("--publish-gdocs", action="store_true", help="Publish Tab 1, Tab 2, and all PNG figures directly to Google Docs via `gdocs`.")
     sp.set_defaults(func=_cmd_circuit_report)

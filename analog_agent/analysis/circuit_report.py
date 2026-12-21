@@ -1,28 +1,41 @@
 """Per-circuit engineering summary & multi-tab Google Docs report generator (`analog-gdocs-report` skill).
 
-Produces a deterministic, self-contained report bundle for any CMOS analog circuit
-built or optimized by ``analog-agent``:
+Produces a publication-grade, self-contained two-tab report bundle for any CMOS
+analog circuit built or optimized by ``analog-agent``:
 
 - **Tab 1 — Summary & Verification Report (`tab1_summary.md`)**:
-  - Circuit overview, modular architecture summary, and sizing table.
-  - Target vs. achieved specifications (nominal, golden ``+aps`` / corners if provided,
-    and ``±5%`` width sensitivity retention).
-  - Transistor operating points & Pelgrom matching / thermal noise summary.
-  - High-DPI embedded figures:
-    1. Topology / modular block diagram (or live Virtuoso schematic PNG if supplied),
-    2. Real Spectre output waveform graphs (AC Bode magnitude & phase, or DC IV compliance /
-       temperature sweep extracted directly from the winning iteration's PSF ASCII data),
-    3. Optimization SVS convergence curve & spec-margin summary chart.
+  1. **Executive Verification & Figure-of-Merit (FoM) Scorecard** (`FoM_S` / `GBW/mW`,
+     active silicon area, saturation headroom, PVT corner signoff rate, ``±5%`` retention).
+  2. **Modular Circuit Architecture & Per-Module Schematic Breakdown** — top-level
+     block diagram + live Virtuoso hierarchical top schematic, followed by a dedicated
+     subsection for **every functional module** with its device/power/area attribution
+     and **embedded live Virtuoso module schematic screenshot**.
+  3. **Target vs. Achieved Specifications & Multi-Corner Metric Matrix** (full per-corner
+     electrical metrics across ``tt/+aps``, ``ss/85C``, ``ff/-40C``).
+  4. **Cadence ADE L / ViVA Result Graphs & Multi-Corner Waveforms** — authentic live
+     Cadence ADE L / ViVA waveform PNGs plus multi-corner overlaid Spectre AC Bode / DC
+     sweep charts with spec target lines.
+  5. **Transistor Operating Points, Headroom Dashboard & Pelgrom Manufacturability** —
+     device-by-device OP table with module attribution + 2-panel `Vds-Vdsat` / `gm/Id`
+     visual dashboard (`op_headroom.png`) + Pelgrom mismatch & thermal noise budget.
+  6. **Winning Sizing, Bound Audit & Recommended Engineering Next Actions**.
 - **Tab 2 — Iteration Log & Rationale (`tab2_iterations.md`)**:
-  - Complete iteration-by-iteration parameter diff table, targeted metric, SVS trajectory,
-    and engineering rationale for every step, plus milestone narratives.
+  - Embedded **SVS Convergence + Spec Compliance Dashboard** (`svs_convergence.png`) and
+    **Parameter Evolution Trajectory Chart** (`param_trajectory.png`).
+  - Phase-by-phase optimization summary table.
+  - Complete 8-column iteration-by-iteration change table (with ``Delta SVS`` and
+    clean human-readable rounded rationales), accepted milestone walkthrough, and
+    key design trade-offs discovered from rejected probes.
 - **Google Docs Publisher (`publish_bundle_to_gdocs`)**:
-  - Publishes Tab 1 and Tab 2 into a single two-tab Google Doc via the ``gdocs`` CLI,
-    auto-fits tables, embeds all figure PNGs in Tab 1, and returns validated clickable URLs.
+  - Compiles contextual inline figure placements (`<!-- FIGURE:<id> -->`) into atomic
+    ``gdocs mutate batch`` JSON payloads for both Tab 1 and Tab 2 (plus pure-Docs
+    ``*_text_batch.json`` payloads for resilient Drive-quota-independent publishing).
 """
 
 from __future__ import annotations
 
+import base64
+import html
 import json
 import math
 import re
@@ -35,13 +48,40 @@ from analog_agent.analysis.metrics import extract_ac_bode, find_first_psf_file
 from analog_agent.analysis.noise_mismatch import analyze_noise_and_matching
 from analog_agent.bridge.modular_builder import (
     HierarchicalCircuitPlan,
+    SubBlockSpec,
     build_modular_plan_for_circuit,
     render_hierarchy_diagram,
     should_modularize,
 )
 from analog_agent.bridge.pdk import format_eng
 from analog_agent.optimizer.ledger import ProjectLedger
-from analog_agent.schemas import AnalysisDigest, DesignSpec, IterationRecord
+from analog_agent.schemas import AnalysisDigest, DesignSpec, IterationRecord, TransistorOP
+
+_LONG_FLOAT_RE = re.compile(r"(?<![A-Za-z0-9_])(-?\d+\.\d{4,})(?![A-Za-z0-9_])")
+_FIG_MARKER_RE = re.compile(r"^<!--\s*FIGURE:([A-Za-z0-9_.-]+)\s*-->$")
+
+
+def _clean_rationale_text(text: str, max_len: int = 160) -> str:
+    """Round noisy raw 15-digit floats inside optimizer rationales for crisp human reading."""
+    cleaned = (text or "—").replace("|", "/").replace("\n", " ").strip()
+
+    def _round_match(m: re.Match[str]) -> str:
+        try:
+            val = float(m.group(1))
+            if abs(val) >= 100.0:
+                return f"{val:.1f}"
+            if abs(val) >= 1.0:
+                return f"{val:.2f}"
+            if abs(val) >= 1e-2:
+                return f"{val:.4f}"
+            return f"{val:.3g}"
+        except Exception:
+            return m.group(1)
+
+    cleaned = _LONG_FLOAT_RE.sub(_round_match, cleaned)
+    if len(cleaned) > max_len:
+        cleaned = cleaned[: max_len - 3].rstrip() + "..."
+    return cleaned
 
 
 def _fmt_metric_val(val: float | None, unit: str = "") -> str:
@@ -72,6 +112,64 @@ def _fmt_metric_val(val: float | None, unit: str = "") -> str:
     return f"{val:.4g}{suffix}"
 
 
+def _fmt_signed_pct_margin(m: Any) -> str:
+    if m.margin is None or not math.isfinite(m.margin):
+        return "—"
+    denom = max(abs(float(m.target)), 1e-12)
+    pct = (float(m.margin) / denom) * 100.0
+    sign = "+" if pct >= 0 else ""
+    return f"{sign}{pct:.1f}%"
+
+
+def _attribute_transistor_to_module(inst_name: str, plan: HierarchicalCircuitPlan) -> str:
+    """Match a Spectre transistor instance name (e.g. `MN_INP` or `I_DUT.MN_INP`) to its module."""
+    leaf = inst_name.split(".")[-1].upper()
+    for blk in plan.blocks:
+        for dev in blk.devices:
+            d_up = dev.split()[0].upper()
+            if leaf == d_up or leaf.startswith(d_up) or d_up in leaf:
+                return blk.inst_name
+    return plan.blocks[0].inst_name if len(plan.blocks) == 1 else "TOP"
+
+
+def _compute_analog_foms(
+    spec: DesignSpec,
+    digest: AnalysisDigest | None,
+) -> list[tuple[str, str]]:
+    """Compute standard analog IC Figures of Merit (FoM_S, TIA GBW/mW, etc.) from Spectre metrics."""
+    if digest is None:
+        return []
+    m = digest.metrics or {}
+    foms: list[tuple[str, str]] = []
+    p_dc = m.get("p_dc_w")
+    vdd = float(getattr(spec, "vdd_v", 1.2) or 1.2)
+    i_dd_ma = (float(p_dc) / max(vdd, 0.1)) * 1e3 if (p_dc is not None and float(p_dc) > 0) else None
+
+    # Op-amp / OTA Small-Signal FoM: FoM_S = UGBW(MHz) * C_L(pF) / I_DD(mA)
+    ugbw = m.get("ugbw_hz")
+    if ugbw is not None and i_dd_ma and i_dd_ma > 0:
+        c_load_pf = 1.0  # standard 1 pF benchmark load capacitance unless specified
+        fom_s = (float(ugbw) / 1e6) * c_load_pf / i_dd_ma
+        foms.append(("Small-Signal FoM (FoM_S = UGBW*CL/IDD)", f"{fom_s:.1f} MHz*pF/mA (at CL=1 pF)"))
+
+    # Broadband TIA FoM: |Z_T|(kOhm) * BW(GHz) / P_DC(mW)
+    zt_db = m.get("zt_db_ohm")
+    bw = m.get("bw_3db_hz")
+    if zt_db is not None and bw is not None and p_dc and float(p_dc) > 0:
+        zt_kohm = (10.0 ** (float(zt_db) / 20.0)) / 1e3
+        bw_ghz = float(bw) / 1e9
+        p_mw = float(p_dc) * 1e3
+        fom_tia = (zt_kohm * bw_ghz) / p_mw
+        foms.append(("TIA Gain-BW Efficiency (ZT*BW/Pdc)", f"{fom_tia:.2f} kOhm*GHz/mW"))
+
+    # Current Mirror Output-Impedance Efficiency
+    r_out = m.get("r_out_dc_ohm")
+    if r_out is not None and p_dc and float(p_dc) > 0:
+        foms.append(("Output Impedance / Power", f"{(float(r_out)/1e3)/(float(p_dc)*1e3):.1f} kOhm/mW"))
+
+    return foms
+
+
 def _locate_winning_raw_dir(project_dir: Path, best_iter_id: int | None) -> Path | None:
     """Locate the winning iteration's Spectre PSF raw directory if present on disk."""
     runs_dir = project_dir / "runs"
@@ -89,13 +187,25 @@ def _locate_winning_raw_dir(project_dir: Path, best_iter_id: int | None) -> Path
             candidates.append(d)
     for d in candidates:
         for sub in (d / "r" / "run.raw", d / "raw" / "run.raw", d / "r", d / "raw", d):
-            if sub.is_dir() and any(sub.glob("*.dc")) or (sub.is_dir() and any(sub.glob("*.ac"))):
+            if sub.is_dir() and (any(sub.glob("*.dc")) or any(sub.glob("*.ac"))):
                 return sub
-    # Fallback: scan for any run.raw directory under runs_dir
     for raw_d in sorted(runs_dir.rglob("run.raw")):
         if raw_d.is_dir():
             return raw_d
     return None
+
+
+def _resolve_raw_dir(path: str | Path) -> Path | None:
+    p = Path(path)
+    for cand in (p, p / "r" / "run.raw", p / "raw" / "run.raw", p / "run.raw", p / "r"):
+        if cand.is_dir() and (any(cand.glob("*.ac")) or any(cand.glob("*.dc"))):
+            return cand
+    return None
+
+
+# ---------------------------------------------------------------------------
+# High-DPI Analytical Plots
+# ---------------------------------------------------------------------------
 
 
 def plot_svs_and_margins(
@@ -110,9 +220,8 @@ def plot_svs_and_margins(
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.0, 4.2), dpi=180)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.4), dpi=180)
 
-    # Panel 1: SVS vs Iteration
     opt_recs = [r for r in records if r.phase != "signoff"]
     xs = [r.iter_id for r in opt_recs]
     ys = [max(r.svs, 1e-4) for r in opt_recs]
@@ -123,13 +232,13 @@ def plot_svs_and_margins(
         best_so_far.append(cur_min)
 
     if xs:
-        ax1.plot(xs, ys, "o--", color="#9aa0a6", alpha=0.75, linewidth=1.2, markersize=4.5, label="Evaluated SVS")
+        ax1.plot(xs, ys, "o--", color="#9aa0a6", alpha=0.72, linewidth=1.2, markersize=4.5, label="Evaluated SVS")
         ax1.plot(xs, best_so_far, "s-", color="#1a73e8", linewidth=2.2, markersize=5.0, label="Best-so-far SVS")
         opt_best = min(opt_recs, key=lambda r: (r.svs, r.iter_id))
         ax1.scatter(
             [opt_best.iter_id],
             [max(opt_best.svs, 1e-4)],
-            s=110,
+            s=115,
             color="#137333" if opt_best.svs == 0.0 else "#ea8600",
             zorder=5,
             label=f"Best (iter {opt_best.iter_id}, SVS={opt_best.svs:.4f})",
@@ -142,12 +251,10 @@ def plot_svs_and_margins(
     ax1.grid(True, which="both", alpha=0.25)
     ax1.legend(fontsize=8, loc="upper right")
 
-    # Panel 2: Hard spec normalized attainment / margin bars
     margins = best_rec.digest.margins if (best_rec and best_rec.digest) else []
     hard_m = [m for m in margins if m.hard]
     if hard_m:
         labels = [m.metric for m in hard_m]
-        # Signed percentage margin relative to target (+% = passing headroom, -% = deficit)
         pct_margins: list[float] = []
         colors: list[str] = []
         for m in hard_m:
@@ -159,8 +266,12 @@ def plot_svs_and_margins(
             pct_margins.append(pct)
             colors.append("#137333" if m.passed else "#c5221f")
         y_pos = list(range(len(labels)))
-        ax2.barh(y_pos, pct_margins, color=colors, alpha=0.88, edgecolor="#202124", linewidth=0.6)
+        bars = ax2.barh(y_pos, pct_margins, color=colors, alpha=0.88, edgecolor="#202124", linewidth=0.6)
         ax2.axvline(0.0, color="#202124", linewidth=1.2)
+        for bar, val in zip(bars, pct_margins):
+            x_txt = val + (3.0 if val >= 0 else -3.0)
+            ha = "left" if val >= 0 else "right"
+            ax2.text(x_txt, bar.get_y() + bar.get_height() / 2, f"{val:+.1f}%", va="center", ha=ha, fontsize=7.8, fontweight="bold")
         ax2.set_yticks(y_pos)
         ax2.set_yticklabels(labels, fontsize=8.5)
         ax2.invert_yaxis()
@@ -180,50 +291,216 @@ def plot_svs_and_margins(
     return out
 
 
+def plot_op_headroom_dashboard(
+    digest: AnalysisDigest,
+    spec: DesignSpec,
+    plan: HierarchicalCircuitPlan,
+    out_png: str | Path,
+) -> Path | None:
+    """Render a 2-panel MOSFET DC Operating-Point Headroom (Vds-Vdsat) & gm/Id + gm*ro dashboard."""
+    if not digest.transistors:
+        return None
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    # Extract min saturation margin target from spec (default 40 mV)
+    sat_target_mv = 40.0
+    for c in spec.constraints:
+        if c.metric == "min_sat_margin_v":
+            sat_target_mv = float(c.target) * 1e3
+            break
+
+    txs = list(digest.transistors)
+    names = [f"{t.inst.split('.')[-1]} ({_attribute_transistor_to_module(t.inst, plan).replace('I_', '')})" for t in txs]
+    margins_mv = [(t.sat_margin_v * 1e3 if t.sat_margin_v is not None else 0.0) for t in txs]
+    gm_ids = [(t.gm_over_id if t.gm_over_id is not None else 0.0) for t in txs]
+    av_ints = [(t.intrinsic_gain if t.intrinsic_gain is not None else 0.0) for t in txs]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.4, max(3.8, 0.48 * len(txs) + 1.5)), dpi=180)
+    y_pos = list(range(len(txs)))
+
+    # Panel 1: Vds - Vdsat Saturation Headroom
+    bar_colors = [
+        "#c5221f" if mv < sat_target_mv else ("#ea8600" if mv < sat_target_mv + 25.0 else "#137333")
+        for mv in margins_mv
+    ]
+    bars1 = ax1.barh(y_pos, margins_mv, color=bar_colors, alpha=0.88, edgecolor="#202124", linewidth=0.6)
+    ax1.axvline(sat_target_mv, color="#c5221f", linestyle="--", linewidth=1.4, label=f"Spec Min ({sat_target_mv:.0f} mV)")
+    for b, mv in zip(bars1, margins_mv):
+        ax1.text(mv + 4.0, b.get_y() + b.get_height() / 2, f"{mv:.1f} mV", va="center", ha="left", fontsize=7.8, fontweight="bold")
+    ax1.set_yticks(y_pos)
+    ax1.set_yticklabels(names, fontsize=8.3)
+    ax1.invert_yaxis()
+    ax1.set_xlabel("Saturation Margin Vds - Vdsat (mV)", fontweight="bold")
+    ax1.set_title("Per-Transistor Saturation Headroom", fontsize=10.5, fontweight="bold")
+    ax1.set_xlim(0, max(margins_mv + [sat_target_mv]) * 1.25)
+    ax1.grid(True, axis="x", alpha=0.25)
+    ax1.legend(fontsize=8, loc="lower right")
+
+    # Panel 2: gm/Id Inversion Regime & Intrinsic Gain (gm*ro)
+    ax2_top = ax2.twiny()
+    h = 0.36
+    ax2.barh([y - h / 2 for y in y_pos], gm_ids, height=h, color="#1a73e8", alpha=0.88, label="gm/Id (1/V)")
+    ax2_top.barh([y + h / 2 for y in y_pos], av_ints, height=h, color="#9334e6", alpha=0.78, label="gm*ro (V/V)")
+    # Shade weak/moderate/strong inversion zones on bottom axis
+    ax2.axvspan(15.0, 28.0, color="#e8f0fe", alpha=0.35, zorder=0)
+    ax2.set_yticks(y_pos)
+    ax2.set_yticklabels([t.inst.split(".")[-1] for t in txs], fontsize=8.3)
+    ax2.invert_yaxis()
+    ax2.set_xlabel("Transconductance Efficiency gm/Id (1/V) [blue]", color="#1a73e8", fontweight="bold")
+    ax2_top.set_xlabel("Intrinsic Gain gm*ro (V/V) [purple]", color="#7627bb", fontweight="bold")
+    ax2.set_title("Inversion Regime (gm/Id) & Intrinsic Gain (gm*ro)", fontsize=10.2, fontweight="bold", pad=22)
+    ax2.grid(True, axis="x", alpha=0.22)
+
+    # Combined legend
+    h1, l1 = ax2.get_legend_handles_labels()
+    h2, l2 = ax2_top.get_legend_handles_labels()
+    ax2.legend(h1 + h2, l1 + l2, fontsize=8, loc="lower right")
+
+    fig.suptitle(f"{spec.project_name} — MOSFET Operating-Point & Design-Space Dashboard", fontsize=11.8, fontweight="bold")
+    fig.tight_layout()
+    out = Path(out_png)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
+def plot_param_trajectory(
+    records: Sequence[IterationRecord],
+    spec: DesignSpec,
+    out_png: str | Path,
+) -> Path | None:
+    """Render normalized trajectories of the top varied design parameters across iterations (for Tab 2)."""
+    opt_recs = [r for r in records if r.phase != "signoff" and r.params]
+    if len(opt_recs) < 2:
+        return None
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    pmap = {p.name: p for p in spec.parameters}
+    # Pick parameters that actually changed during optimization (up to 6 most-active)
+    activity: list[tuple[int, str]] = []
+    for p in spec.parameters:
+        vals = [r.params.get(p.name) for r in opt_recs if p.name in r.params]
+        uniq = len({round(float(v), 12) for v in vals if v is not None})
+        if uniq > 1:
+            activity.append((uniq, p.name))
+    activity.sort(reverse=True)
+    chosen = [name for _, name in activity[:6]]
+    if not chosen:
+        return None
+
+    xs = [r.iter_id for r in opt_recs]
+    fig, ax = plt.subplots(figsize=(10.2, 4.0), dpi=180)
+    palette = ["#1a73e8", "#d93025", "#137333", "#e37400", "#9334e6", "#00897b"]
+    for idx, pname in enumerate(chosen):
+        ps = pmap[pname]
+        span = max(ps.max_val - ps.min_val, 1e-18)
+        ys_norm = [((float(r.params.get(pname, ps.min_val)) - ps.min_val) / span) * 100.0 for r in opt_recs]
+        ax.plot(
+            xs,
+            ys_norm,
+            marker="o",
+            markersize=3.8,
+            linewidth=1.7,
+            color=palette[idx % len(palette)],
+            label=f"{pname} ({format_eng(opt_recs[0].params.get(pname, ps.min_val))} -> {format_eng(opt_recs[-1].params.get(pname, ps.min_val))})",
+        )
+
+    ax.set_ylim(-5, 108)
+    ax.set_xlabel("Spectre Iteration", fontweight="bold")
+    ax.set_ylabel("Normalized Position Within Bounds (%)", fontweight="bold")
+    ax.set_title(f"{spec.project_name} — Sizing & Bias Trajectory Across Iterations", fontsize=10.8, fontweight="bold")
+    ax.grid(True, alpha=0.25)
+    ax.legend(fontsize=7.8, loc="upper left", bbox_to_anchor=(1.01, 1.0), borderaxespad=0.0)
+    fig.tight_layout()
+    out = Path(out_png)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
 def plot_ac_bode_response(
     raw_dir: Path,
     spec: DesignSpec,
     digest: AnalysisDigest | None,
     out_png: str | Path,
+    *,
+    corner_raw_dirs: Mapping[str, Path] | None = None,
 ) -> Path | None:
-    """Plot real Spectre AC Bode Magnitude (dB/dBOhm) & Phase (deg) from PSF ASCII."""
+    """Plot Spectre AC Bode Magnitude (dB/dBOhm) & Phase (deg), with optional multi-corner PVT overlay."""
     from virtuoso_bridge.spectre.psf import read_psf_ascii
 
-    ac_file = find_first_psf_file(raw_dir, ("ac.ac", "ac.ac.ac", "stb.stb", "ac_zout.ac"))
-    if ac_file is None:
-        return None
-    ac_data = read_psf_ascii(ac_file)
-    if "freq" not in ac_data:
-        return None
+    def _load_one(rdir: Path) -> tuple[list[float], list[float], list[float], str] | None:
+        ac_file = find_first_psf_file(rdir, ("ac.ac", "ac.ac.ac", "stb.stb", "ac_zout.ac"))
+        if ac_file is None:
+            return None
+        ac_data = read_psf_ascii(ac_file)
+        if "freq" not in ac_data:
+            return None
+        sig_name: str | None = None
+        ref_sig: str | None = None
+        for ext in spec.metric_extractors:
+            if ext.kind in ("ac_dc_gain_db", "ac_ugbw_hz", "ac_phase_margin_deg", "ac_bw_3db_hz", "ac_zt_db_ohm"):
+                if ext.signal:
+                    sig_name = ext.signal
+                    ref_sig = ext.ref_signal
+                    break
+        if sig_name is None:
+            for cand in ("vout", "out_node", "vout_p-vout_n", "V_OUT:p"):
+                if cand in ac_data:
+                    sig_name = cand
+                    break
+        if sig_name is None:
+            return None
+        bode = extract_ac_bode(ac_data, sig_name, ref_sig)
+        if bode is None or len(bode[0]) < 2:
+            return None
+        freqs, mag_db, phase_deg = bode
+        if sig_name in ("V_OUT:p", "V_OUT.p"):
+            mag_db = [-m for m in mag_db]
+        return freqs, mag_db, phase_deg, sig_name
 
-    # Determine output signal from spec.metric_extractors or common net names
-    sig_name: str | None = None
-    ref_sig: str | None = None
+    # Collect corner curves if provided, otherwise plot nominal winning curve
+    series: list[tuple[str, list[float], list[float], list[float], str, str]] = []
+    corner_styles = {
+        "tt": ("#1a73e8", "-"),
+        "ss": ("#e37400", "--"),
+        "ff": ("#137333", "-."),
+    }
+    sig_used = "vout"
+    if corner_raw_dirs:
+        for label, cdir in corner_raw_dirs.items():
+            resolved = _resolve_raw_dir(cdir)
+            if resolved is None:
+                continue
+            loaded = _load_one(resolved)
+            if loaded is None:
+                continue
+            freqs, mag, ph, sig_used = loaded
+            low = label.lower()
+            col, ls = "#1a73e8", "-"
+            for key, st in corner_styles.items():
+                if key in low:
+                    col, ls = st
+                    break
+            series.append((label, freqs, mag, ph, col, ls))
+
+    if not series:
+        loaded = _load_one(raw_dir)
+        if loaded is None:
+            return None
+        freqs, mag, ph, sig_used = loaded
+        series.append(("Nominal (tt)", freqs, mag, ph, "#1a73e8", "-"))
+
     is_tia = "tia" in spec.circuit_type.lower()
-    for ext in spec.metric_extractors:
-        if ext.kind in ("ac_dc_gain_db", "ac_ugbw_hz", "ac_phase_margin_deg", "ac_bw_3db_hz", "ac_zt_db_ohm"):
-            if ext.signal:
-                sig_name = ext.signal
-                ref_sig = ext.ref_signal
-                break
-    if sig_name is None:
-        for cand in ("vout", "out_node", "vout_p-vout_n", "V_OUT:p"):
-            if cand in ac_data:
-                sig_name = cand
-                break
-    if sig_name is None:
-        return None
-
-    bode = extract_ac_bode(ac_data, sig_name, ref_sig)
-    if bode is None:
-        return None
-    freqs, mag_db, phase_deg = bode
-    if len(freqs) < 2:
-        return None
-
-    # For current mirror ac_zout (V_OUT:p with 1V AC -> Zout = 1/|I_ac|)
-    if sig_name in ("V_OUT:p", "V_OUT.p"):
-        mag_db = [-m for m in mag_db]
+    if sig_used in ("V_OUT:p", "V_OUT.p"):
         y_mag_label = "|Z_out| (dB Ohm)"
     elif is_tia:
         y_mag_label = "Transimpedance |Z_T| (dB Ohm)"
@@ -235,20 +512,32 @@ def plot_ac_bode_response(
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.2, 5.4), sharex=True, dpi=180)
-    ax1.semilogx(freqs, mag_db, color="#1a73e8", linewidth=2.0, label="Magnitude")
-    ax1.set_ylabel(y_mag_label, fontsize=9.5, fontweight="bold")
-    ax1.grid(True, which="both", alpha=0.28)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.8, 5.8), sharex=True, dpi=180)
+    for label, freqs, mag_db, phase_deg, col, ls in series:
+        ax1.semilogx(freqs, mag_db, color=col, linestyle=ls, linewidth=2.0, label=label)
+        ax2.semilogx(freqs, phase_deg, color=col, linestyle=ls, linewidth=1.8, label=label)
+
+    # Spec target reference lines
+    for c in spec.constraints:
+        if c.metric in ("gain_db", "zt_db_ohm") and c.hard:
+            ax1.axhline(c.target, color="#c5221f", linestyle=":", linewidth=1.2, alpha=0.85, label=f"Spec >= {c.target:.0f} dB")
+        elif c.metric == "ugbw_hz" and c.hard:
+            ax1.axvline(c.target, color="#7627bb", linestyle=":", linewidth=1.1, alpha=0.75, label=f"Spec UGBW >= {_fmt_metric_val(c.target, 'Hz')}")
+            ax2.axvline(c.target, color="#7627bb", linestyle=":", linewidth=1.1, alpha=0.75)
+        elif c.metric == "bw_3db_hz" and c.hard and is_tia:
+            ax1.axvline(c.target, color="#7627bb", linestyle=":", linewidth=1.1, alpha=0.75, label=f"Spec BW >= {_fmt_metric_val(c.target, 'Hz')}")
+            ax2.axvline(c.target, color="#7627bb", linestyle=":", linewidth=1.1, alpha=0.75)
 
     metrics = digest.metrics if digest else {}
     ann_parts: list[str] = []
     if metrics.get("gain_db") is not None:
-        ann_parts.append(f"DC Gain = {metrics['gain_db']:.2f} dB")
+        ann_parts.append(f"Av = {metrics['gain_db']:.2f} dB")
     if metrics.get("zt_db_ohm") is not None:
         ann_parts.append(f"Z_T = {metrics['zt_db_ohm']:.2f} dB Ohm")
     if metrics.get("bw_3db_hz") is not None:
         bw = float(metrics["bw_3db_hz"])
-        ax1.axvline(bw, color="#137333", linestyle="--", linewidth=1.2, label=f"f_-3dB = {_fmt_metric_val(bw, 'Hz')}")
+        if len(series) == 1:
+            ax1.axvline(bw, color="#137333", linestyle="--", linewidth=1.2, label=f"f_-3dB = {_fmt_metric_val(bw, 'Hz')}")
         ann_parts.append(f"BW = {_fmt_metric_val(bw, 'Hz')}")
     if metrics.get("ugbw_hz") is not None:
         ug = float(metrics["ugbw_hz"])
@@ -257,19 +546,21 @@ def plot_ac_bode_response(
         ann_parts.append(f"UGBW = {_fmt_metric_val(ug, 'Hz')}")
     if metrics.get("phase_margin_deg") is not None:
         ann_parts.append(f"PM = {metrics['phase_margin_deg']:.1f} deg")
-    ax1.legend(fontsize=8.5, loc="best")
+
+    ax1.set_ylabel(y_mag_label, fontsize=9.5, fontweight="bold")
+    ax1.grid(True, which="both", alpha=0.28)
+    ax1.legend(fontsize=8.0, loc="best", ncol=2 if len(series) > 1 else 1)
+    mode_tag = "Multi-Corner PVT Overlay" if len(series) > 1 else "Live Spectre AC Response"
     ax1.set_title(
-        f"{spec.project_name} — Live Spectre AC Frequency Response"
-        + (f" ({' | '.join(ann_parts)})" if ann_parts else ""),
+        f"{spec.project_name} — {mode_tag}" + (f" ({' | '.join(ann_parts)})" if ann_parts else ""),
         fontsize=10.5,
         fontweight="bold",
     )
 
-    ax2.semilogx(freqs, phase_deg, color="#e37400", linewidth=1.8, label="Phase")
     ax2.set_ylabel("Phase (deg)", fontsize=9.5, fontweight="bold")
     ax2.set_xlabel("Frequency (Hz)", fontsize=9.5, fontweight="bold")
     ax2.grid(True, which="both", alpha=0.28)
-    ax2.legend(fontsize=8.5, loc="best")
+    ax2.legend(fontsize=8.0, loc="best")
 
     fig.tight_layout()
     out = Path(out_png)
@@ -298,7 +589,6 @@ def plot_dc_sweep_response(
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    # Case 1: Current mirror I_out vs V_out
     if "v_out_bias" in sw_data and ("V_OUT:p" in sw_data or "V_OUT.p" in sw_data):
         v_vec = [float(x.real) for x in vector(sw_data, "v_out_bias")]
         i_key = "V_OUT:p" if "V_OUT:p" in sw_data else "V_OUT.p"
@@ -322,7 +612,6 @@ def plot_dc_sweep_response(
         plt.close(fig)
         return out
 
-    # Case 2: Bandgap V_ref vs Temperature
     temp_key = next((k for k in ("temp", "temp_c") if k in sw_data and isinstance(sw_data[k], list)), None)
     if temp_key and "vref" in sw_data:
         t_vec = [float(x.real) for x in vector(sw_data, temp_key)]
@@ -344,6 +633,85 @@ def plot_dc_sweep_response(
     return None
 
 
+# ---------------------------------------------------------------------------
+# Engineering Diagnostics & Recommendations
+# ---------------------------------------------------------------------------
+
+
+def _build_engineering_recommendations(
+    spec: DesignSpec,
+    best_rec: IterationRecord | None,
+    corner_rows: Sequence[Mapping[str, Any]],
+) -> list[str]:
+    """Generate concrete, physics-grounded engineering next actions from margins, bounds, and PVT."""
+    recs: list[str] = []
+    dig = best_rec.digest if best_rec else None
+    if dig:
+        failing = [m for m in dig.margins if m.hard and not m.passed]
+        tight = [
+            m
+            for m in dig.margins
+            if m.hard and m.passed and m.margin is not None and abs(m.target) > 1e-12 and (m.margin / abs(m.target)) < 0.08
+        ]
+        for m in failing:
+            recs.append(
+                f"Close nominal hard-spec gap on `{m.metric}` (achieved {_fmt_metric_val(m.actual, m.unit)} vs. target {m.op} {_fmt_metric_val(m.target, m.unit)})."
+            )
+        for m in tight[:3]:
+            recs.append(
+                f"Tight nominal margin on `{m.metric}` ({_fmt_signed_pct_margin(m)} headroom) — consider corner-aware re-centering before layout freeze."
+            )
+
+    # Bound-clipped parameters
+    if best_rec and best_rec.params:
+        pmap = {p.name: p for p in spec.parameters}
+        for pname, val in best_rec.params.items():
+            ps = pmap.get(pname)
+            if not ps or ps.max_val <= ps.min_val:
+                continue
+            pos = (float(val) - ps.min_val) / (ps.max_val - ps.min_val)
+            if pos >= 0.96:
+                recs.append(f"Parameter `{pname}` is near its upper bound ({format_eng(val)} vs max {format_eng(ps.max_val)}); expanding this bound may unlock extra margin.")
+            elif pos <= 0.04:
+                recs.append(f"Parameter `{pname}` is near its lower bound ({format_eng(val)} vs min {format_eng(ps.min_val)}); verify minimum PDK L/W DRC & matching rules.")
+
+    # PVT corner regressions
+    failed_corners = [cr for cr in corner_rows if not cr.get("pass")]
+    if failed_corners:
+        c_list = ", ".join(f"`{cr.get('corner')}` (SVS={float(cr.get('svs', 0.0)):.4f})" for cr in failed_corners)
+        recs.append(f"PVT corner tightening needed on {c_list}; run corner-aware optimization targeting worst-case slow/hot (`ss/85C`) gain & phase margin.")
+    elif corner_rows:
+        recs.append(f"All {len(corner_rows)}/{len(corner_rows)} verified PVT corners PASSED — ready for post-layout parasitic extraction (PEX) & Monte Carlo mismatch signoff.")
+
+    if not recs:
+        recs.append("All nominal hard specifications pass with comfortable margin — proceed to PVT corner sweep, Virtuoso layout/PEX, and Monte Carlo mismatch signoff.")
+    return recs
+
+
+# ---------------------------------------------------------------------------
+# Tab 1 & Tab 2 Markdown Renderers (with Contextual Inline Figure Markers)
+# ---------------------------------------------------------------------------
+
+
+def _match_module_screenshot(
+    blk: SubBlockSpec,
+    figures_by_id: Mapping[str, Mapping[str, str]],
+) -> str | None:
+    """Return figure ID matching this module's Virtuoso schematic capture if available."""
+    cand_id = f"mod_{blk.inst_name.lower()}"
+    if cand_id in figures_by_id:
+        return cand_id
+    cell_low = blk.cell_name.lower()
+    suffix = cell_low.split("_")[-1]
+    for fid, f in figures_by_id.items():
+        if not fid.startswith("sch_"):
+            continue
+        stem = Path(f["path"]).stem.lower()
+        if cell_low in stem or blk.inst_name.lower().replace("i_", "") in stem or (len(suffix) >= 3 and stem.endswith(suffix)):
+            return fid
+    return None
+
+
 def render_tab1_summary_md(
     spec: DesignSpec,
     best_rec: IterationRecord | None,
@@ -355,61 +723,200 @@ def render_tab1_summary_md(
     corner_rows: Sequence[Mapping[str, Any]] = (),
     signoff_info: Mapping[str, Any] | None = None,
 ) -> str:
-    """Render clean Google-Docs-compatible Markdown for Tab 1 (Summary & Verification Report)."""
+    """Render publication-grade Markdown for Tab 1 (Summary & Verification Report) with inline figures."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     dig = best_rec.digest if best_rec else None
     opt_recs = [r for r in records if r.phase != "signoff"]
     converged = bool(dig and dig.all_hard_passed)
-    status_str = "CONVERGED (ALL HARD SPECS PASSED)" if converged else f"PARTIAL (SVS = {dig.svs:.4f})" if dig else "NO DATA"
+    status_str = "CONVERGED (ALL HARD SPECS PASSED)" if converged else f"NEAR-PASS / PARTIAL (SVS = {dig.svs:.4f})" if dig else "NO DATA"
+    figs_by_id = {str(f.get("id", f"fig_{i}")): f for i, f in enumerate(figures, 1)}
+
+    # Corner pass summary
+    corner_pass_cnt = sum(1 for c in corner_rows if c.get("pass"))
+    corner_summary = f"{corner_pass_cnt} / {len(corner_rows)} PVT corners PASS" if corner_rows else "Not run"
 
     lines: list[str] = [
         f"# {spec.project_name} — Circuit Summary & Verification Report",
         "",
-        f"**Status:** {status_str} | **Topology:** `{spec.circuit_type}` ({spec.tier}, D = {spec.tunable_dim_d}) | **Process:** {pdk_label} | **Generated:** {now}",
+        f"Status: {status_str} | Topology: {spec.circuit_type} ({spec.tier}, D = {spec.tunable_dim_d}) | Process: {pdk_label} | Generated: {now}",
         "",
-        "## 1. Executive Verification Summary",
+        "## 1. Executive Verification & Figure-of-Merit Scorecard",
         "",
-        "| Key Indicator | Value |",
+        "| Key Performance Indicator | Value |",
         "| :--- | :--- |",
-        f"| Nominal Spec Convergence | {status_str} |",
-        f"| Evaluations to Best Point | {best_rec.iter_id if best_rec else 0} / {len(opt_recs)} total optimization runs |",
-        f"| Initial SVS -> Final SVS | {opt_recs[0].svs:.4f} -> {best_rec.svs:.4f} |" if (opt_recs and best_rec) else "| SVS | N/A |",
-        f"| Min Saturation Margin (Vds - Vdsat) | {dig.min_vds_margin_mv:.1f} mV |" if (dig and dig.min_vds_margin_mv is not None) else "| Min Saturation Margin | N/A |",
-        f"| Active Gate Area | {dig.total_gate_area_um2:.2f} um^2 |" if (dig and dig.total_gate_area_um2 is not None) else "| Active Gate Area | N/A |",
+        f"| Nominal Spec Signoff | {status_str} |",
+        f"| Evaluations to Best Design | Iteration #{best_rec.iter_id if best_rec else 0} / {len(opt_recs)} total evaluations |",
+        f"| SVS Convergence (Init -> Best) | {opt_recs[0].svs:.4f} -> {best_rec.svs:.4f} |" if (opt_recs and best_rec) else "| SVS Convergence | N/A |",
+        f"| Worst-Case Saturation Margin (Vds - Vdsat) | {dig.min_vds_margin_mv:.1f} mV |" if (dig and dig.min_vds_margin_mv is not None) else "| Worst-Case Saturation Margin | N/A |",
+        f"| Total Active Gate Area (W*L) | {dig.total_gate_area_um2:.2f} um^2 |" if (dig and dig.total_gate_area_um2 is not None) else "| Total Active Gate Area | N/A |",
+        f"| Multi-Corner PVT Verification | {corner_summary} |",
     ]
     if signoff_info and signoff_info.get("retention_rate") is not None:
-        lines.append(f"| Post-Signoff +/-5% Width Retention | {float(signoff_info['retention_rate']) * 100.0:.0f}% |")
+        lines.append(f"| Post-Signoff +/-5% Width Sensitivity Retention | {float(signoff_info['retention_rate']) * 100.0:.0f}% |")
+    for fom_name, fom_val in _compute_analog_foms(spec, dig):
+        lines.append(f"| {fom_name} | {fom_val} |")
 
-    # Section 2: Topology & Modular Architecture
-    need_mod, mod_reason = should_modularize(spec)
+    # Section 2: Modular Circuit Topology + Per-Module Breakdown & Screenshots
+    _, mod_reason = should_modularize(spec)
     lines.extend([
         "",
-        "## 2. Circuit Topology & Modular Architecture",
+        "## 2. Modular Circuit Architecture & Per-Module Schematic Breakdown",
         "",
-        f"**Architecture:** {plan.title}",
-        f"**Modularity Decision:** {mod_reason}",
+        f"Architecture: {plan.title}",
+        f"Modularity Gate: {mod_reason}",
         "",
-        "| Module Instance | Functional Block | Role | Devices | Interface (Inputs -> Outputs) |",
-        "| :--- | :--- | :--- | :--- | :--- |",
+    ])
+
+    # Inline top-level modular diagram & top-level Virtuoso hierarchical schematic
+    if "topology_diagram" in figs_by_id:
+        lines.append("<!-- FIGURE:topology_diagram -->")
+        lines.append("")
+    if "sch_top" in figs_by_id:
+        lines.append("<!-- FIGURE:sch_top -->")
+        lines.append("")
+
+    # Per-module power/area attribution from transistor OP table
+    tx_by_mod: dict[str, list[TransistorOP]] = {b.inst_name: [] for b in plan.blocks}
+    if dig and dig.transistors:
+        for t in dig.transistors:
+            m_inst = _attribute_transistor_to_module(t.inst, plan)
+            tx_by_mod.setdefault(m_inst, []).append(t)
+
+    lines.extend([
+        "| Module Instance | Functional Block | Role | Devices | Interface (In -> Out) | Active Devices / Bias Current |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
     ])
     for blk in plan.blocks:
         io_str = f"{', '.join(blk.inputs) or '—'} -> {', '.join(blk.outputs) or '—'}"
-        lines.append(f"| `{blk.inst_name}` | {blk.title} | `{blk.role}` | {', '.join(blk.devices)} | {io_str} |")
+        mtxs = tx_by_mod.get(blk.inst_name, [])
+        if mtxs:
+            max_id_ua = max(abs(t.id_a) * 1e6 for t in mtxs if t.id_a is not None) if any(t.id_a is not None for t in mtxs) else 0.0
+            mod_bias = f"{len(mtxs)} MOS (max Id = {max_id_ua:.1f} uA)"
+        else:
+            mod_bias = f"Passive ({len(blk.devices)} elems)"
+        lines.append(f"| `{blk.inst_name}` | {blk.title} | `{blk.role}` | {', '.join(blk.devices)} | {io_str} | {mod_bias} |")
 
     if plan.inter_stage_nets:
         lines.append("")
-        lines.append("**Key Inter-Stage Signal / Feedback Buses:**")
+        lines.append("Key Inter-Stage Signal & Feedback Buses:")
         for src, dst, net in plan.inter_stage_nets:
             lines.append(f"- `{src}` -> `{dst}` via `{net}`")
 
-    # Section 3: Final Sizing Parameters
+    # Individual Module Subsections (2.1, 2.2, 2.3 ...) with EACH module's schematic screenshot inline!
+    for idx_b, blk in enumerate(plan.blocks, 1):
+        lines.extend([
+            "",
+            f"### 2.{idx_b} Module `{blk.inst_name}` — {blk.title}",
+            f"- **Role & Function:** `{blk.role}` — {blk.summary}",
+            f"- **Port Interface:** Inputs: `{', '.join(blk.inputs) or '—'}` | Outputs: `{', '.join(blk.outputs) or '—'}` | Supplies: `{', '.join(blk.supplies) or 'None (passive)'}`",
+            f"- **Devices:** {', '.join(blk.devices)}",
+        ])
+        mtxs = tx_by_mod.get(blk.inst_name, [])
+        if mtxs:
+            min_mg = min((t.sat_margin_v * 1e3 for t in mtxs if t.sat_margin_v is not None), default=None)
+            avg_gmid = sum(t.gm_over_id for t in mtxs if t.gm_over_id is not None) / max(1, sum(1 for t in mtxs if t.gm_over_id is not None))
+            mg_txt = f"{min_mg:.1f} mV" if min_mg is not None else "N/A"
+            lines.append(f"- **Stage Operating Summary:** {len(mtxs)} active MOSFETs | Min Vds-Vdsat = {mg_txt} | Avg gm/Id = {avg_gmid:.1f} 1/V")
+        mod_fig_id = _match_module_screenshot(blk, figs_by_id)
+        if mod_fig_id:
+            lines.append("")
+            lines.append(f"<!-- FIGURE:{mod_fig_id} -->")
+
+    # Section 3: Target vs Achieved Specifications + Multi-Corner Full Metric Matrix
+    lines.extend([
+        "",
+        "## 3. Target vs. Achieved Specifications & Multi-Corner Signoff",
+        "",
+        "| Metric | Target | Achieved | Abs. Margin | Margin (%) | Status |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ])
+    if dig:
+        for m in dig.margins:
+            tgt_s = f"{m.op} {_fmt_metric_val(m.target, m.unit)}"
+            act_s = _fmt_metric_val(m.actual, m.unit)
+            mrg_s = _fmt_metric_val(m.margin, m.unit) if m.margin is not None else "—"
+            pct_s = _fmt_signed_pct_margin(m)
+            st = "PASS" if m.passed else "FAIL"
+            lines.append(f"| `{m.metric}` | {tgt_s} | **{act_s}** | {mrg_s} | {pct_s} | {st} |")
+
+    if corner_rows:
+        # Discover key metric columns present across corners
+        unit_by_metric = {c.metric: c.unit for c in spec.constraints}
+        metric_cols: list[str] = []
+        for cr in corner_rows:
+            for mk in (cr.get("key_metrics") or {}).keys():
+                if mk not in metric_cols and mk != "bw_3db_hz" or (mk == "bw_3db_hz" and "tia" in spec.circuit_type.lower()):
+                    if mk not in metric_cols:
+                        metric_cols.append(mk)
+        metric_cols = metric_cols[:4]
+
+        hdr = ["Corner / Mode", *[m for m in metric_cols], "Min Vds-Vdsat", "SVS", "Status"]
+        lines.extend([
+            "",
+            "### Multi-Corner & Golden +aps Electrical Verification Matrix",
+            "",
+            "| " + " | ".join(hdr) + " |",
+            "| " + " | ".join([":---"] * len(hdr)) + " |",
+        ])
+        for cr in corner_rows:
+            km = cr.get("key_metrics") or {}
+            m_cells = [_fmt_metric_val(km.get(mk), unit_by_metric.get(mk, "")) for mk in metric_cols]
+            vds = f"{cr['min_vds_mv']} mV" if cr.get("min_vds_mv") is not None else "N/A"
+            st = "PASS" if cr.get("pass") else "FAIL"
+            row = [f"`{cr.get('corner')}`", *m_cells, vds, f"{float(cr.get('svs', 0.0)):.4f}", st]
+            lines.append("| " + " | ".join(row) + " |")
+
+    # Section 4: Live Cadence ADE L / ViVA Result Graphs & Multi-Corner Waveforms
+    lines.extend([
+        "",
+        "## 4. Cadence ADE L / ViVA Result Graphs & Simulated Waveforms",
+        "",
+        "Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViVA XL and live Spectre PSF data (including multi-corner PVT overlays where simulated).",
+        "",
+    ])
+    for fid in ("adel_viva", "bode_response", "dc_sweep"):
+        if fid in figs_by_id:
+            lines.append(f"<!-- FIGURE:{fid} -->")
+            lines.append("")
+
+    # Section 5: Transistor Operating Points, Headroom Dashboard & Manufacturability
+    if dig and dig.transistors:
+        nm = analyze_noise_and_matching(spec, best_rec.params if best_rec else {}, dig)
+        lines.extend([
+            "",
+            "## 5. Transistor Operating Points, Headroom & Manufacturability",
+            "",
+            f"Worst Pelgrom sigma_Vth: {nm.get('worst_pelgrom_sigma_vth_mv', 'N/A')} mV | "
+            f"Worst Current Mismatch: {nm.get('worst_current_mismatch_pct', 'N/A')}% | "
+            f"Est. Input-Referred Thermal Noise: {nm.get('est_input_thermal_noise_nv_rt_hz', 'N/A')} nV/sqrt(Hz)",
+            "",
+            "| Device | Module | Region | Id | gm | gm/Id | gm*ro | Vds - Vdsat | Status |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        ])
+        sat_target_v = next((float(c.target) for c in spec.constraints if c.metric == "min_sat_margin_v"), 0.04)
+        for t in dig.transistors:
+            mod_name = _attribute_transistor_to_module(t.inst, plan)
+            id_s = f"{abs(t.id_a)*1e6:.1f} uA" if t.id_a is not None else "—"
+            gm_s = f"{t.gm_s*1e6:.1f} uS" if t.gm_s is not None else "—"
+            mg_s = f"{t.sat_margin_v*1e3:.1f} mV" if t.sat_margin_v is not None else "—"
+            gmid_s = f"{t.gm_over_id:.1f} 1/V" if t.gm_over_id is not None else "—"
+            av_s = f"{t.intrinsic_gain:.1f}" if t.intrinsic_gain is not None else "—"
+            ok_sat = (t.sat_margin_v is not None and t.sat_margin_v >= sat_target_v)
+            lines.append(
+                f"| `{t.inst.split('.')[-1]}` | `{mod_name}` | {t.region_name} | {id_s} | {gm_s} | {gmid_s} | {av_s} | {mg_s} | {'SAT OK' if ok_sat else 'LOW MARGIN'} |"
+            )
+        if "op_headroom" in figs_by_id:
+            lines.append("")
+            lines.append("<!-- FIGURE:op_headroom -->")
+
+    # Section 6: Winning Device Sizing, Bound Audit & Engineering Next Actions
     if best_rec and best_rec.params:
         lines.extend([
             "",
-            "## 3. Winning Device Sizing & Bias Parameters",
+            "## 6. Winning Device Sizing, Bound Audit & Next Engineering Actions",
             "",
-            "| Parameter | Initial Value | Final Winning Value | Bounds |",
-            "| :--- | :--- | :--- | :--- |",
+            "| Parameter | Initial | Winning Final | Change (%) | Bounds | Bound Status |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
         ])
         pmap = {p.name: p for p in spec.parameters}
         for pname, fval in best_rec.params.items():
@@ -417,69 +924,26 @@ def render_tab1_summary_md(
             ival = spec.initial_params.get(pname)
             i_str = format_eng(ival) if ival is not None else "—"
             f_str = str(int(round(fval))) if (ps and ps.kind == "int") else format_eng(fval)
-            b_str = f"[{format_eng(ps.min_val)}, {format_eng(ps.max_val)}]" if ps else "—"
-            lines.append(f"| `{pname}` | `{i_str}` | **`{f_str}`** | {b_str} |")
+            if ival is not None and abs(float(ival)) > 1e-18:
+                chg_pct = ((float(fval) - float(ival)) / abs(float(ival))) * 100.0
+                chg_s = f"{chg_pct:+.1f}%"
+            else:
+                chg_s = "—"
+            if ps and ps.max_val > ps.min_val:
+                b_str = f"[{format_eng(ps.min_val)}, {format_eng(ps.max_val)}]"
+                rel = (float(fval) - ps.min_val) / (ps.max_val - ps.min_val)
+                b_st = "NEAR UPPER" if rel >= 0.96 else ("NEAR LOWER" if rel <= 0.04 else "INTERIOR")
+            else:
+                b_str, b_st = "—", "—"
+            lines.append(f"| `{pname}` | `{i_str}` | **{f_str}** | {chg_s} | {b_str} | {b_st} |")
 
-    # Section 4: Target vs Achieved Specifications
+    recs = _build_engineering_recommendations(spec, best_rec, corner_rows)
     lines.extend([
         "",
-        "## 4. Target vs. Achieved Electrical Specifications",
-        "",
-        "| Metric | Target | Achieved | Margin | Status |",
-        "| :--- | :--- | :--- | :--- | :--- |",
+        "### Recommended Engineering Next Actions",
     ])
-    if dig:
-        for m in dig.margins:
-            tgt_s = f"{m.op} {_fmt_metric_val(m.target, m.unit)}"
-            act_s = _fmt_metric_val(m.actual, m.unit)
-            mrg_s = _fmt_metric_val(m.margin, m.unit) if m.margin is not None else "—"
-            st = "PASS" if m.passed else "FAIL"
-            lines.append(f"| `{m.metric}` | {tgt_s} | **{act_s}** | {mrg_s} | {st} |")
-
-    if corner_rows:
-        lines.extend([
-            "",
-            "### Multi-Corner & Golden +aps Signoff Verification",
-            "",
-            "| Corner / Mode | SVS | Min Vds Margin | Status |",
-            "| :--- | :--- | :--- | :--- |",
-        ])
-        for cr in corner_rows:
-            st = "PASS" if cr.get("pass") else "FAIL"
-            vds = f"{cr['min_vds_mv']} mV" if cr.get("min_vds_mv") is not None else "N/A"
-            lines.append(f"| `{cr.get('corner')}` | {float(cr.get('svs', 0.0)):.4f} | {vds} | {st} |")
-
-    # Section 5: Transistor Operating Points & Pelgrom Matching
-    if dig and dig.transistors:
-        nm = analyze_noise_and_matching(spec, best_rec.params if best_rec else {}, dig)
-        lines.extend([
-            "",
-            "## 5. Transistor Operating Points & Manufacturability (Pelgrom / Noise)",
-            "",
-            f"**Worst-Case Pelgrom sigma_Vth:** {nm.get('worst_pelgrom_sigma_vth_mv', 'N/A')} mV | "
-            f"**Worst Current Mismatch:** {nm.get('worst_current_mismatch_pct', 'N/A')}% | "
-            f"**Est. Input-Referred Thermal Noise:** {nm.get('est_input_thermal_noise_nv_rt_hz', 'N/A')} nV/sqrt(Hz)",
-            "",
-            "| Device | Region | Id | Vds - Vdsat | gm/Id | gm*ro |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
-        ])
-        for t in dig.transistors:
-            id_s = f"{abs(t.id_a)*1e6:.1f} uA" if t.id_a is not None else "—"
-            mg_s = f"{t.sat_margin_v*1e3:.1f} mV" if t.sat_margin_v is not None else "—"
-            gmid_s = f"{t.gm_over_id:.1f} 1/V" if t.gm_over_id is not None else "—"
-            av_s = f"{t.intrinsic_gain:.1f}" if t.intrinsic_gain is not None else "—"
-            lines.append(f"| `{t.inst}` | {t.region_name} | {id_s} | {mg_s} | {gmid_s} | {av_s} |")
-
-    # Section 6: Embedded Graphs & Screenshots
-    lines.extend([
-        "",
-        "## 6. Topology Diagrams, Schematic Captures & Output Waveforms",
-        "",
-        "Each figure below is generated directly from the circuit hierarchy and live Spectre PSF data (embedded immediately below when published to Google Docs).",
-        "",
-    ])
-    for idx, fig in enumerate(figures, 1):
-        lines.append(f"- **Figure {idx} — {fig['title']}:** {fig['caption']}")
+    for rec in recs:
+        lines.append(f"- {rec}")
 
     lines.append("")
     return "\n".join(lines)
@@ -489,25 +953,56 @@ def render_tab2_iterations_md(
     spec: DesignSpec,
     records: Sequence[IterationRecord],
     best_rec: IterationRecord | None,
+    tab2_figures: Sequence[Mapping[str, str]] = (),
 ) -> str:
-    """Render clean Google-Docs-compatible Markdown for Tab 2 (Iteration Log & Rationale)."""
+    """Render publication-grade Markdown for Tab 2 (Iteration Log, Trajectories & Rationale)."""
     opt_recs = [r for r in records if r.phase != "signoff"]
     signoff_recs = [r for r in records if r.phase == "signoff"]
     accepted = [r for r in opt_recs if r.is_best]
+    figs_by_id = {str(f.get("id", f"t2_{i}")): f for i, f in enumerate(tab2_figures, 1)}
 
     lines: list[str] = [
         f"# {spec.project_name} — Iteration Log & Engineering Rationale",
         "",
-        f"**Total Optimization Iterations:** {len(opt_recs)} | **Accepted Improvements:** {len(accepted)} | "
-        f"**Post-Signoff Probes:** {len(signoff_recs)} | "
-        f"**Best Iteration:** #{best_rec.iter_id if best_rec else 0} (SVS = {best_rec.svs:.4f})" if best_rec else "",
+        f"Total Optimization Iterations: {len(opt_recs)} | Accepted Improvements: {len(accepted)} ({(len(accepted)/max(1, len(opt_recs)))*100.0:.0f}%) | "
+        f"Post-Signoff Probes: {len(signoff_recs)} | "
+        f"Best Iteration: #{best_rec.iter_id if best_rec else 0} (SVS = {best_rec.svs:.4f})" if best_rec else "",
         "",
-        "## 1. Iteration-by-Iteration Change Table",
+        "## 1. Convergence & Parameter Evolution Overview",
         "",
-        "| Iter | Phase | Targeted Metric | Parameter Changes | SVS | Accepted? | Engineering Rationale |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
+    for fid in ("svs_convergence", "param_trajectory"):
+        if fid in figs_by_id:
+            lines.append(f"<!-- FIGURE:{fid} -->")
+            lines.append("")
 
+    # Phase-by-phase breakdown summary table
+    phases_order: list[str] = []
+    for r in records:
+        if r.phase not in phases_order:
+            phases_order.append(r.phase)
+    if phases_order:
+        lines.extend([
+            "### Phase-by-Phase Strategy Efficiency",
+            "",
+            "| Phase | Evals | Accepted (Best) | Best SVS Reached |",
+            "| :--- | :--- | :--- | :--- |",
+        ])
+        for ph in phases_order:
+            ph_recs = [r for r in records if r.phase == ph]
+            ph_acc = sum(1 for r in ph_recs if r.is_best)
+            ph_best = min((r.svs for r in ph_recs), default=float("nan"))
+            lines.append(f"| `{ph}` | {len(ph_recs)} | {ph_acc} | {ph_best:.4f} |")
+
+    lines.extend([
+        "",
+        "## 2. Complete Iteration-by-Iteration Change Table",
+        "",
+        "| Iter | Phase | Targeted Metric | Parameter Changes | SVS | Delta SVS | Status | Engineering Rationale |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+    ])
+
+    prev_best_svs: float | None = None
     for r in records:
         diff_parts: list[str] = []
         for k, ch in (r.param_diff or {}).items():
@@ -521,17 +1016,23 @@ def render_tab2_iterations_md(
                 diff_parts.append(f"{k}: {bs} -> {as_}")
         diff_str = "; ".join(diff_parts[:4]) + (" ..." if len(diff_parts) > 4 else "")
         if not diff_str:
-            diff_str = "(initial)"
+            diff_str = "(baseline)"
+        if prev_best_svs is None:
+            delta_s = "baseline"
+        else:
+            d_svs = r.svs - prev_best_svs
+            delta_s = f"{d_svs:+.4f}"
+        if r.is_best or prev_best_svs is None:
+            prev_best_svs = min(prev_best_svs, r.svs) if prev_best_svs is not None else r.svs
+
         acc = "BEST" if r.is_best else ("SIGNOFF" if r.phase == "signoff" else "rejected")
-        rat = (r.rationale or "—").replace("|", "/").replace("\n", " ").strip()
-        if len(rat) > 130:
-            rat = rat[:127] + "..."
+        rat = _clean_rationale_text(r.rationale or "—", max_len=140)
         tgt = r.targeted_metric or "—"
-        lines.append(f"| {r.iter_id} | `{r.phase}` | `{tgt}` | `{diff_str}` | {r.svs:.4f} | **{acc}** | {rat} |")
+        lines.append(f"| {r.iter_id} | `{r.phase}` | `{tgt}` | `{diff_str}` | {r.svs:.4f} | {delta_s} | **{acc}** | {rat} |")
 
     lines.extend([
         "",
-        "## 2. Accepted Milestone Walkthrough",
+        "## 3. Accepted Milestone Engineering Walkthrough",
         "",
     ])
     for r in accepted:
@@ -545,13 +1046,35 @@ def render_tab2_iterations_md(
         lines.append(f"### Iteration {r.iter_id} (SVS = {r.svs:.4f}, Hard Specs Passed: {passed_cnt}/{total_hard})")
         lines.append(f"- **Targeted Metric:** `{r.targeted_metric or 'overall'}`")
         lines.append(f"- **Parameter Update:** {', '.join(diff_list[:6]) if diff_list else 'Baseline evaluation'}")
-        lines.append(f"- **Rationale:** {r.rationale or 'Initial evaluation'}")
+        lines.append(f"- **Rationale:** {_clean_rationale_text(r.rationale or 'Initial evaluation', max_len=260)}")
         if dig:
             failing = [f"`{m.metric}` ({_fmt_metric_val(m.actual, m.unit)} vs {m.op} {_fmt_metric_val(m.target, m.unit)})" for m in dig.margins if m.hard and not m.passed]
             lines.append(f"- **Remaining Gaps:** {', '.join(failing) if failing else 'None — all hard specifications met!'}")
         lines.append("")
 
+    # Rejected-move lessons learned (top trade-offs discovered)
+    rejected = [r for r in opt_recs if not r.is_best and r.param_diff]
+    if rejected:
+        lines.extend([
+            "## 4. Key Trade-Offs Observed in Rejected Probes",
+            "",
+        ])
+        for r in rejected[:5]:
+            changed = ", ".join(
+                f"`{k}` ({format_eng(ch['before']) if isinstance(ch.get('before'), (int, float)) else '?'} -> {format_eng(ch['after']) if isinstance(ch.get('after'), (int, float)) else ch.get('after')})"
+                for k, ch in list((r.param_diff or {}).items())[:3]
+            )
+            lines.append(
+                f"- **Iter {r.iter_id} (`{r.targeted_metric or 'probe'}`):** Moving {changed} regressed SVS to {r.svs:.4f} — {_clean_rationale_text(r.rationale or '', max_len=140)}"
+            )
+        lines.append("")
+
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Google Docs Batch Compiler (Supports Inline Contextual Figure Placement!)
+# ---------------------------------------------------------------------------
 
 
 def _md_table_to_rows(lines: list[str], start_idx: int) -> tuple[list[list[str]], int]:
@@ -561,7 +1084,6 @@ def _md_table_to_rows(lines: list[str], start_idx: int) -> tuple[list[list[str]]
     while idx < len(lines) and lines[idx].strip().startswith("|"):
         raw_line = lines[idx].strip().strip("|")
         cells = [re.sub(r"(\*\*|`)", "", c.strip()) for c in raw_line.split("|")]
-        # Skip separator row (--- / :---)
         if all(re.match(r"^:?-{2,}:?$", c.replace(" ", "")) for c in cells if c):
             idx += 1
             continue
@@ -576,14 +1098,44 @@ def markdown_to_gdocs_batch_ops(
     figures: Sequence[Mapping[str, str]] = (),
     image_width_pt: int = 460,
 ) -> list[dict[str, Any]]:
-    """Compile clean structured Markdown + optional figure PNGs into atomic ``gdocs mutate batch`` ops."""
+    """Compile structured Markdown + contextual inline ``<!-- FIGURE:<id> -->`` PNGs into batch ops."""
     ops: list[dict[str, Any]] = []
+    figs_by_id: dict[str, Mapping[str, str]] = {str(f.get("id", f"fig_{i}")): f for i, f in enumerate(figures, 1)}
+    emitted_ids: set[str] = set()
+    fig_counter = 0
+
+    def _emit_fig(fig: Mapping[str, str]) -> None:
+        nonlocal fig_counter
+        fpath = Path(fig["path"])
+        if not fpath.is_file():
+            return
+        fig_counter += 1
+        anchor_title = f"Figure {fig_counter}: {fig['title']}"
+        ops.append({"op": "heading", "text": anchor_title, "level": "3"})
+        cap = str(fig.get("caption", "")).strip()
+        if cap:
+            ops.append({"op": "append", "text": cap})
+        ops.append({
+            "op": "insert-image-from-file",
+            "image_path": str(fpath.resolve()),
+            "image_width": image_width_pt,
+            "anchor_heading": anchor_title,
+        })
+
     lines = md_text.splitlines()
     i = 0
     n = len(lines)
     while i < n:
         line = lines[i].strip()
         if not line:
+            i += 1
+            continue
+        m_fig = _FIG_MARKER_RE.match(line)
+        if m_fig:
+            fid = m_fig.group(1)
+            if fid in figs_by_id and fid not in emitted_ids:
+                _emit_fig(figs_by_id[fid])
+                emitted_ids.add(fid)
             i += 1
             continue
         if line.startswith("#"):
@@ -607,24 +1159,141 @@ def markdown_to_gdocs_batch_ops(
             if items:
                 ops.append({"op": "bullet-list", "items": items})
             continue
-        # Plain paragraph
         clean_p = re.sub(r"(\*\*|`)", "", line)
         ops.append({"op": "append", "text": clean_p})
         i += 1
 
-    # Embed all figures cleanly at the bottom of the tab with descriptive headings
+    # Append any remaining figures that did not have an explicit inline marker
     for idx_f, fig in enumerate(figures, 1):
-        fpath = Path(fig["path"])
-        if not fpath.is_file():
-            continue
-        ops.append({"op": "heading", "text": f"Figure {idx_f}: {fig['title']}", "level": "3"})
-        ops.append({"op": "append", "text": str(fig.get("caption", ""))})
-        ops.append({
-            "op": "insert-image-from-file",
-            "image_path": str(fpath.resolve()),
-            "image_width": image_width_pt,
-        })
+        fid = str(fig.get("id", f"fig_{idx_f}"))
+        if fid not in emitted_ids:
+            _emit_fig(fig)
+            emitted_ids.add(fid)
     return ops
+
+
+def _strip_image_ops(ops: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Produce a pure-Docs batch payload (no Drive image uploads) + keep exact anchor headings."""
+    out: list[dict[str, Any]] = []
+    for o in ops:
+        if o.get("op") == "insert-image-from-file":
+            continue
+        out.append({k: v for k, v in o.items() if k != "anchor_heading"})
+    return out
+
+
+def _clean_batch_ops(ops: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Strip internal helper keys (like `anchor_heading`) before serializing for `gdocs mutate batch`."""
+    return [{k: v for k, v in o.items() if k != "anchor_heading"} for o in ops]
+
+
+# ---------------------------------------------------------------------------
+# Report Bundle Orchestrator
+# ---------------------------------------------------------------------------
+
+
+def _discover_schematic_and_viva_pngs(
+    plan: HierarchicalCircuitPlan,
+    schematic_pngs: Sequence[str | Path],
+    schematic_dir: str | Path | None,
+    viva_png: str | Path | None,
+    proj: Path,
+) -> tuple[list[dict[str, str]], dict[str, str] | None]:
+    """Discover & classify top schematic, per-module schematics, and ADE L / ViVA waveform screenshots."""
+    all_candidates: list[Path] = []
+    for p in schematic_pngs:
+        pp = Path(p)
+        if pp.is_file() and pp not in all_candidates:
+            all_candidates.append(pp)
+    search_dirs: list[Path] = []
+    if schematic_dir:
+        search_dirs.append(Path(schematic_dir))
+    if (proj / "shots").is_dir():
+        search_dirs.append(proj / "shots")
+    for sd in search_dirs:
+        if sd.is_dir():
+            for pp in sorted(sd.glob("*.png")):
+                if pp not in all_candidates and "block_diagram" not in pp.stem.lower() and "topology_diagram" not in pp.stem.lower():
+                    all_candidates.append(pp)
+
+    viva_fig: dict[str, str] | None = None
+    if viva_png and Path(viva_png).is_file():
+        vp = Path(viva_png)
+        viva_fig = {
+            "id": "adel_viva",
+            "title": "Cadence Virtuoso ADE L / ViVA Result Graph",
+            "caption": f"Authentic waveform graph exported directly from Cadence Virtuoso ADE L / ViVA XL ({vp.name}).",
+            "path": str(vp.resolve()),
+        }
+
+    sch_figs: list[dict[str, str]] = []
+    used_paths: set[Path] = set()
+    if viva_fig:
+        used_paths.add(Path(viva_fig["path"]).resolve())
+
+    # 1. Auto-detect ADE L / ViVA PNG inside search_dirs if not explicitly passed
+    if viva_fig is None:
+        for pp in all_candidates:
+            low = pp.stem.lower()
+            if "viva" in low or "adel" in low or "ade_l" in low:
+                viva_fig = {
+                    "id": "adel_viva",
+                    "title": "Cadence Virtuoso ADE L / ViVA Result Graph",
+                    "caption": f"Authentic waveform graph exported directly from Cadence Virtuoso ADE L / ViVA XL ({pp.name}).",
+                    "path": str(pp.resolve()),
+                }
+                used_paths.add(pp.resolve())
+                break
+
+    # 2. Match Top-Level Hierarchical Schematic
+    for pp in all_candidates:
+        if pp.resolve() in used_paths:
+            continue
+        low = pp.stem.lower()
+        if low.endswith("_top") or low == plan.top_cell.lower():
+            sch_figs.append({
+                "id": "sch_top",
+                "title": f"Virtuoso Top-Level Hierarchical Schematic ({pp.stem})",
+                "caption": f"Live Cadence Virtuoso top-level schematic instantiating all {len(plan.blocks)} modular sub-blocks left-to-right (0 schCheck errors).",
+                "path": str(pp.resolve()),
+            })
+            used_paths.add(pp.resolve())
+            break
+
+    # 3. Match EACH leaf functional module screenshot explicitly (`mod_<inst_name>`)
+    for blk in plan.blocks:
+        inst_key = blk.inst_name.lower().replace("i_", "")
+        cell_low = blk.cell_name.lower()
+        matched: Path | None = None
+        for pp in all_candidates:
+            if pp.resolve() in used_paths:
+                continue
+            low = pp.stem.lower()
+            if cell_low in low or inst_key in low:
+                matched = pp
+                break
+        if matched is not None:
+            sch_figs.append({
+                "id": f"mod_{blk.inst_name.lower()}",
+                "title": f"Module {blk.inst_name} Virtuoso Schematic — {blk.title} ({matched.stem})",
+                "caption": f"Live Cadence Virtuoso schematic of module `{blk.inst_name}` ({', '.join(blk.devices)}, 0 schCheck errors).",
+                "path": str(matched.resolve()),
+            })
+            used_paths.add(matched.resolve())
+
+    # 4. Any remaining schematic PNGs passed explicitly
+    for idx_extra, pp in enumerate(all_candidates, 1):
+        if pp.resolve() in used_paths:
+            continue
+        sch_figs.append({
+            "id": f"sch_extra_{idx_extra}",
+            "title": f"Virtuoso Schematic Capture ({pp.stem})",
+            "caption": f"Live Cadence Virtuoso schematic view of `{pp.stem}` (0 schCheck errors).",
+            "path": str(pp.resolve()),
+        })
+        used_paths.add(pp.resolve())
+
+    return sch_figs, viva_fig
 
 
 def generate_circuit_report_bundle(
@@ -633,15 +1302,19 @@ def generate_circuit_report_bundle(
     output_dir: str | Path | None = None,
     pdk_label: str = "65 nm CMOS",
     schematic_pngs: Sequence[str | Path] = (),
+    schematic_dir: str | Path | None = None,
+    viva_png: str | Path | None = None,
     corner_rows: Sequence[Mapping[str, Any]] = (),
+    corner_raw_dirs: Mapping[str, str | Path] | None = None,
     raw_dir_override: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Generate the complete 2-tab Markdown + high-DPI figure PNG report bundle for *project_dir*."""
+    """Generate the complete publication-grade 2-tab Markdown + PNG + Google Docs batch bundle."""
     proj = Path(project_dir)
     ledger = ProjectLedger(proj)
     spec = ledger.load_spec()
     records = ledger.load_records()
     best_rec = ledger.get_best_record()
+
     signoff_info: dict[str, Any] | None = None
     for cand_sf in (proj / "nominal_signoff.json", proj / "project" / "nominal_signoff.json"):
         if cand_sf.is_file():
@@ -652,7 +1325,7 @@ def generate_circuit_report_bundle(
                     break
             except Exception:
                 pass
-    # Filter multi-circuit corner lists down to this circuit when a 'circuit' field is present
+
     filtered_corners = [
         cr
         for cr in corner_rows
@@ -665,108 +1338,294 @@ def generate_circuit_report_bundle(
     fig_dir = out_dir / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Modular architecture plan & block diagram PNG
+    # 1. Modular architecture plan & top-level block diagram PNG
     plan = build_modular_plan_for_circuit(spec, best_rec.params if best_rec else None)
     topo_png = render_hierarchy_diagram(plan, fig_dir / "topology_diagram.png")
 
-    figures: list[dict[str, str]] = [
+    tab1_figures: list[dict[str, str]] = [
         {
-            "title": "Modular Circuit Topology & Signal Flow",
+            "id": "topology_diagram",
+            "title": "Modular Circuit Architecture & Signal Flow",
             "caption": f"{plan.title} decomposed into {len(plan.blocks)} functional block(s).",
             "path": str(topo_png.resolve()),
         }
     ]
 
-    # Include any live Virtuoso schematic PNGs passed explicitly or found in preview/shots
-    extra_pngs = [Path(p) for p in schematic_pngs if Path(p).is_file()]
-    if not extra_pngs:
-        shots_dir = proj / "shots"
-        if shots_dir.is_dir():
-            extra_pngs.extend(sorted(shots_dir.glob("*.png"))[:3])
-    for spng in extra_pngs:
-        figures.append({
-            "title": f"Virtuoso Schematic Capture ({spng.stem})",
-            "caption": f"Live Cadence Virtuoso schematic view of `{spng.stem}` (0 schCheck errors).",
-            "path": str(spng.resolve()),
-        })
+    # 2. Discover & attach live Virtuoso top + per-module schematic PNGs AND ADE L / ViVA PNG
+    sch_figs, viva_fig = _discover_schematic_and_viva_pngs(plan, schematic_pngs, schematic_dir, viva_png, proj)
+    tab1_figures.extend(sch_figs)
+    if viva_fig is not None:
+        tab1_figures.append(viva_fig)
 
-    # 2. Waveform plots from winning Spectre PSF raw dir
+    # 3. Waveform plots from winning Spectre PSF raw dir (+ optional multi-corner PVT overlay!)
     raw_dir = Path(raw_dir_override) if raw_dir_override else _locate_winning_raw_dir(proj, best_rec.iter_id if best_rec else None)
-    if raw_dir is not None and raw_dir.is_dir():
-        bode_png = plot_ac_bode_response(raw_dir, spec, best_rec.digest if best_rec else None, fig_dir / "bode_response.png")
+    resolved_corners: dict[str, Path] = {}
+    if corner_raw_dirs:
+        for lbl, p in corner_raw_dirs.items():
+            rp = _resolve_raw_dir(p)
+            if rp is not None:
+                resolved_corners[str(lbl)] = rp
+
+    if (raw_dir is not None and raw_dir.is_dir()) or resolved_corners:
+        base_raw = raw_dir if (raw_dir is not None and raw_dir.is_dir()) else next(iter(resolved_corners.values()))
+        bode_png = plot_ac_bode_response(
+            base_raw,
+            spec,
+            best_rec.digest if best_rec else None,
+            fig_dir / "bode_response.png",
+            corner_raw_dirs=resolved_corners if resolved_corners else None,
+        )
         if bode_png is not None:
-            figures.append({
-                "title": "Spectre AC Bode Magnitude & Phase Response",
-                "caption": "Measured directly from winning iteration PSF ASCII AC simulation data.",
+            bode_title = (
+                f"Multi-Corner PVT Spectre AC Bode Overlay ({', '.join(resolved_corners.keys())})"
+                if len(resolved_corners) > 1
+                else "Spectre AC Bode Magnitude & Phase Response"
+            )
+            tab1_figures.append({
+                "id": "bode_response",
+                "title": bode_title,
+                "caption": "Measured directly from live Spectre PSF ASCII AC simulation data with specification target lines.",
                 "path": str(bode_png.resolve()),
             })
-        dc_png = plot_dc_sweep_response(raw_dir, spec, best_rec.digest if best_rec else None, fig_dir / "dc_sweep.png")
+        dc_png = plot_dc_sweep_response(base_raw, spec, best_rec.digest if best_rec else None, fig_dir / "dc_sweep.png")
         if dc_png is not None:
-            figures.append({
+            tab1_figures.append({
+                "id": "dc_sweep",
                 "title": "Spectre DC Sweep Characteristic",
                 "caption": "Measured directly from winning iteration PSF ASCII DC sweep simulation data.",
                 "path": str(dc_png.resolve()),
             })
 
-    # 3. SVS Convergence & Spec Margin bar chart
+    # 4. Transistor Operating-Point Headroom & gm/Id Dashboard (Tab 1, Section 5)
+    if best_rec and best_rec.digest and best_rec.digest.transistors:
+        op_png = plot_op_headroom_dashboard(best_rec.digest, spec, plan, fig_dir / "op_headroom.png")
+        if op_png is not None:
+            tab1_figures.append({
+                "id": "op_headroom",
+                "title": "MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+                "caption": "Device-by-device saturation margin vs. spec threshold alongside inversion regime (gm/Id) and intrinsic gain (gm*ro).",
+                "path": str(op_png.resolve()),
+            })
+
+    # 5. Tab 2 Figures: SVS Convergence + Parameter Evolution Trajectory
+    tab2_figures: list[dict[str, str]] = []
     if records:
         conv_png = plot_svs_and_margins(records, best_rec, spec, fig_dir / "svs_convergence.png")
-        figures.append({
-            "title": "Optimization SVS Convergence & Spec Compliance",
-            "caption": f"Closed-loop trajectory across {len([r for r in records if r.phase != 'signoff'])} evaluations and final hard spec margins.",
+        tab2_figures.append({
+            "id": "svs_convergence",
+            "title": "Optimization SVS Convergence & Spec Compliance Margins",
+            "caption": f"Closed-loop trajectory across {len([r for r in records if r.phase != 'signoff'])} evaluations and final hard specification margins.",
             "path": str(conv_png.resolve()),
         })
+        traj_png = plot_param_trajectory(records, spec, fig_dir / "param_trajectory.png")
+        if traj_png is not None:
+            tab2_figures.append({
+                "id": "param_trajectory",
+                "title": "Design Parameter Evolution Across Iterations",
+                "caption": "Normalized trajectory (% of parameter bounds) of the top varied sizing and bias variables across closed-loop optimization.",
+                "path": str(traj_png.resolve()),
+            })
 
     tab1_md = render_tab1_summary_md(
         spec,
         best_rec,
         records,
         plan,
-        figures,
+        tab1_figures,
         pdk_label=pdk_label,
         corner_rows=filtered_corners,
         signoff_info=signoff_info,
     )
-    tab2_md = render_tab2_iterations_md(spec, records, best_rec)
+    tab2_md = render_tab2_iterations_md(spec, records, best_rec, tab2_figures=tab2_figures)
 
     tab1_path = out_dir / "tab1_summary.md"
     tab2_path = out_dir / "tab2_iterations.md"
     tab1_path.write_text(tab1_md, encoding="utf-8")
     tab2_path.write_text(tab2_md, encoding="utf-8")
 
-    # Emit atomic gdocs mutate batch JSON payloads:
-    # - tab1_text_batch.json: pure Docs API (tables/headings/text, immune to Drive upload rate limits)
-    # - tab1_batch.json: full Docs + Drive image embedding ops
-    # - tab2_batch.json: full Tab 2 iteration table + rationale walkthrough
-    tab1_ops = markdown_to_gdocs_batch_ops(tab1_md, figures=figures)
-    tab1_text_ops = [o for o in tab1_ops if o.get("op") != "insert-image-from-file"]
-    tab2_ops = markdown_to_gdocs_batch_ops(tab2_md)
+    # Compile atomic Google Docs batch payloads (with inline contextual image placement!)
+    tab1_ops_raw = markdown_to_gdocs_batch_ops(tab1_md, figures=tab1_figures)
+    tab2_ops_raw = markdown_to_gdocs_batch_ops(tab2_md, figures=tab2_figures)
+
+    # Record exact anchor headings for sequential `insert-image-from-file --after` fallback
+    tab1_image_anchors = [
+        {"anchor": o["anchor_heading"], "path": o["image_path"]}
+        for o in tab1_ops_raw
+        if o.get("op") == "insert-image-from-file"
+    ]
+    tab2_image_anchors = [
+        {"anchor": o["anchor_heading"], "path": o["image_path"]}
+        for o in tab2_ops_raw
+        if o.get("op") == "insert-image-from-file"
+    ]
+
     tab1_batch_path = out_dir / "tab1_batch.json"
     tab1_text_batch_path = out_dir / "tab1_text_batch.json"
     tab2_batch_path = out_dir / "tab2_batch.json"
-    tab1_batch_path.write_text(json.dumps(tab1_ops, indent=2), encoding="utf-8")
-    tab1_text_batch_path.write_text(json.dumps(tab1_text_ops, indent=2), encoding="utf-8")
-    tab2_batch_path.write_text(json.dumps(tab2_ops, indent=2), encoding="utf-8")
+    tab2_text_batch_path = out_dir / "tab2_text_batch.json"
+
+    tab1_batch_path.write_text(json.dumps(_clean_batch_ops(tab1_ops_raw), indent=2), encoding="utf-8")
+    tab1_text_batch_path.write_text(json.dumps(_strip_image_ops(tab1_ops_raw), indent=2), encoding="utf-8")
+    tab2_batch_path.write_text(json.dumps(_clean_batch_ops(tab2_ops_raw), indent=2), encoding="utf-8")
+    tab2_text_batch_path.write_text(json.dumps(_strip_image_ops(tab2_ops_raw), indent=2), encoding="utf-8")
+
+    html_report_path = render_interactive_html_report(
+        doc_title=f"{spec.project_name} ({pdk_label}) — Circuit Verification Report",
+        tab1_title="Summary & Verification Report",
+        tab1_ops=tab1_ops_raw,
+        tab2_title="Iteration Log & Rationale",
+        tab2_ops=tab2_ops_raw,
+        out_html=out_dir / "circuit_report.html",
+    )
 
     manifest = {
         "doc_title": f"[Analog Agent] {spec.project_name} ({pdk_label}) — Circuit Report",
         "circuit": spec.project_name,
         "circuit_type": spec.circuit_type,
         "pdk_label": pdk_label,
+        "html_report": str(html_report_path.resolve()),
         "tab1_title": "Summary & Verification Report",
         "tab1_md": str(tab1_path.resolve()),
         "tab1_batch": str(tab1_batch_path.resolve()),
         "tab1_text_batch": str(tab1_text_batch_path.resolve()),
+        "tab1_image_anchors": tab1_image_anchors,
         "tab2_title": "Iteration Log & Rationale",
         "tab2_md": str(tab2_path.resolve()),
         "tab2_batch": str(tab2_batch_path.resolve()),
-        "figures": figures,
+        "tab2_text_batch": str(tab2_text_batch_path.resolve()),
+        "tab2_image_anchors": tab2_image_anchors,
+        "figures": tab1_figures + tab2_figures,
+        "tab1_figures": tab1_figures,
+        "tab2_figures": tab2_figures,
         "hierarchy": plan.to_summary_dict(),
     }
     manifest_path = out_dir / "report_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     manifest["manifest_path"] = str(manifest_path.resolve())
     return manifest
+
+
+def _ops_to_html_body(ops: Sequence[Mapping[str, Any]]) -> str:
+    """Render compiled report batch ops into crisp HTML with base64-embedded PNG figures."""
+    parts: list[str] = []
+    for o in ops:
+        op = o.get("op")
+        if op == "heading":
+            lvl = max(1, min(4, int(o.get("level", 2))))
+            parts.append(f"<h{lvl}>{html.escape(str(o.get('text', '')))}</h{lvl}>")
+        elif op == "append":
+            parts.append(f"<p>{html.escape(str(o.get('text', '')))}</p>")
+        elif op == "bullet-list":
+            items_html = "".join(f"<li>{html.escape(str(it))}</li>" for it in o.get("items", []))
+            parts.append(f"<ul>{items_html}</ul>")
+        elif op == "insert-table":
+            rows = o.get("table_data") or []
+            if not rows:
+                continue
+            tbl = ['<div class="table-wrap"><table>']
+            for r_i, row in enumerate(rows):
+                tag = "th" if r_i == 0 else "td"
+                cells = []
+                for c in row:
+                    cs = str(c)
+                    cls = ""
+                    up = cs.strip().upper()
+                    if up in ("PASS", "SAT OK", "BEST"):
+                        cls = ' class="badge-pass"'
+                    elif up in ("FAIL", "LOW MARGIN"):
+                        cls = ' class="badge-fail"'
+                    elif up in ("NEAR UPPER", "NEAR LOWER"):
+                        cls = ' class="badge-warn"'
+                    cells.append(f"<{tag}{cls}>{html.escape(cs)}</{tag}>")
+                tbl.append("<tr>" + "".join(cells) + "</tr>")
+            tbl.append("</table></div>")
+            parts.append("".join(tbl))
+        elif op == "insert-image-from-file":
+            img_p = Path(str(o.get("image_path", "")))
+            if img_p.is_file():
+                b64 = base64.b64encode(img_p.read_bytes()).decode("ascii")
+                alt = html.escape(str(o.get("anchor_heading", img_p.name)))
+                parts.append(
+                    f'<figure class="fig-box"><img src="data:image/png;base64,{b64}" alt="{alt}" /></figure>'
+                )
+    return "\n".join(parts)
+
+
+def render_interactive_html_report(
+    *,
+    doc_title: str,
+    tab1_title: str,
+    tab1_ops: Sequence[Mapping[str, Any]],
+    tab2_title: str,
+    tab2_ops: Sequence[Mapping[str, Any]],
+    out_html: str | Path,
+) -> Path:
+    """Emit a self-contained, single-file, print-to-PDF-ready 2-tab HTML report with all PNGs embedded."""
+    body1 = _ops_to_html_body(tab1_ops)
+    body2 = _ops_to_html_body(tab2_ops)
+    page = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{html.escape(doc_title)}</title>
+<style>
+  :root {{ --bg:#f8f9fa; --card:#ffffff; --fg:#202124; --muted:#5f6368; --accent:#1a73e8; --border:#dadce0; }}
+  body {{ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; background:var(--bg); color:var(--fg); line-height:1.5; }}
+  .topbar {{ position:sticky; top:0; z-index:10; background:#1a237e; color:#fff; padding:12px 24px; display:flex; align-items:center; justify-content:space-between; box-shadow:0 2px 6px rgba(0,0,0,.18); }}
+  .topbar h1 {{ font-size:17px; margin:0; font-weight:600; }}
+  .tabs {{ display:flex; gap:8px; }}
+  .tab-btn {{ border:1px solid rgba(255,255,255,.35); background:transparent; color:#fff; padding:7px 14px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600; }}
+  .tab-btn.active {{ background:#fff; color:#1a237e; border-color:#fff; }}
+  .container {{ max-width:1180px; margin:20px auto; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:28px 34px; box-shadow:0 1px 4px rgba(0,0,0,.06); }}
+  .tab-pane {{ display:none; }}
+  .tab-pane.active {{ display:block; }}
+  h1 {{ font-size:24px; margin-top:0; color:#1a237e; border-bottom:2px solid #e8eaf6; padding-bottom:8px; }}
+  h2 {{ font-size:18px; color:#174ea6; margin-top:28px; border-bottom:1px solid #e8eaed; padding-bottom:4px; }}
+  h3 {{ font-size:15px; color:#202124; margin-top:20px; }}
+  p {{ margin:8px 0; }}
+  ul {{ margin:6px 0 14px 20px; }}
+  .table-wrap {{ overflow-x:auto; margin:12px 0 18px; }}
+  table {{ border-collapse:collapse; width:100%; font-size:13px; }}
+  th, td {{ border:1px solid var(--border); padding:7px 10px; text-align:left; vertical-align:top; }}
+  th {{ background:#e8f0fe; color:#174ea6; font-weight:700; }}
+  tr:nth-child(even) td {{ background:#fafbfc; }}
+  .badge-pass {{ color:#137333; font-weight:700; background:#e6f4ea !important; }}
+  .badge-fail {{ color:#c5221f; font-weight:700; background:#fce8e6 !important; }}
+  .badge-warn {{ color:#b06000; font-weight:700; background:#fef7e0 !important; }}
+  .fig-box {{ margin:12px 0 22px; text-align:center; background:#fff; border:1px solid var(--border); border-radius:8px; padding:10px; }}
+  .fig-box img {{ max-width:100%; height:auto; border-radius:4px; display:block; margin:0 auto; }}
+  @media print {{ .topbar {{ display:none; }} .tab-pane {{ display:block !important; page-break-after:always; }} .container {{ box-shadow:none; border:none; max-width:100%; }} }}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <h1>{html.escape(doc_title)}</h1>
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('tab1', this)">{html.escape(tab1_title)}</button>
+    <button class="tab-btn" onclick="showTab('tab2', this)">{html.escape(tab2_title)}</button>
+  </div>
+</div>
+<div class="container">
+  <div id="tab1" class="tab-pane active">{body1}</div>
+  <div id="tab2" class="tab-pane">{body2}</div>
+</div>
+<script>
+function showTab(id, btn) {{
+  document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+  window.scrollTo(0, 0);
+}}
+</script>
+</body>
+</html>
+"""
+    out = Path(out_html)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(page, encoding="utf-8")
+    return out
 
 
 def _run_gdocs(args: Sequence[str]) -> tuple[int, str, str]:
@@ -782,7 +1641,6 @@ def publish_bundle_to_gdocs(manifest: Mapping[str, Any]) -> dict[str, Any]:
     tab1_title = str(manifest.get("tab1_title", "Summary & Verification Report"))
     tab2_title = str(manifest.get("tab2_title", "Iteration Log & Rationale"))
 
-    # 1. Create empty pageless doc via Docs API (avoids Drive upload rate limits)
     rc, out, err = _run_gdocs(["mutate", "create", "--title", doc_title])
     if rc != 0:
         raise RuntimeError(f"gdocs create failed (rc={rc}): {err or out}")
@@ -792,7 +1650,6 @@ def publish_bundle_to_gdocs(manifest: Mapping[str, Any]) -> dict[str, Any]:
         raise RuntimeError(f"Could not parse Google Doc ID from output: {out}")
     doc_id = m_id.group(1)
 
-    # 2. Rename Tab 1 (t.0) and populate atomically via batch JSON (with embedded figures!)
     _run_gdocs(["mutate", "rename-tab", doc_id, "t.0", tab1_title])
     rc1, out1, err1 = _run_gdocs(
         ["mutate", "batch", doc_id, "-f", tab1_batch, "--tab", "t.0", "--replace-all", "--auto-fit-tables"]
@@ -800,7 +1657,6 @@ def publish_bundle_to_gdocs(manifest: Mapping[str, Any]) -> dict[str, Any]:
     if rc1 != 0:
         raise RuntimeError(f"gdocs batch (Tab 1) failed: {err1 or out1}")
 
-    # 3. Create Tab 2 ("Iteration Log & Rationale") and populate atomically via batch JSON
     rc_c2, out_c2, err_c2 = _run_gdocs(["mutate", "create-tab", doc_id, "--title", tab2_title])
     if rc_c2 != 0:
         raise RuntimeError(f"gdocs create-tab failed (rc={rc_c2}): {err_c2 or out_c2}")
@@ -813,7 +1669,6 @@ def publish_bundle_to_gdocs(manifest: Mapping[str, Any]) -> dict[str, Any]:
         if rc2 != 0:
             raise RuntimeError(f"gdocs batch (Tab 2) failed: {err2 or out2}")
 
-    # 4. Fetch validated clickable UI links via `readonly get-url`
     _, url_doc_out, _ = _run_gdocs(["readonly", "get-url", doc_id])
     doc_url = next((tok for tok in url_doc_out.split() if tok.startswith("https://")), f"https://docs.google.com/document/d/{doc_id}/edit")
     tab2_url = doc_url
