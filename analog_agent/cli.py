@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -982,6 +983,11 @@ def build_parser() -> argparse.ArgumentParser:
         prog="analog-agent",
         description="Coding-agent CLI for SPICE-based CMOS analog design and optimization.",
     )
+    p.add_argument(
+        "--model-overlay",
+        default=None,
+        help="Path to an NDA-safe local YAML/JSON PDK model overlay (model_includes + model_aliases).",
+    )
     sub = p.add_subparsers(dest="command", required=True)
 
     # init-project
@@ -1200,6 +1206,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "model_overlay", None):
+        os.environ["ANALOG_AGENT_MODEL_OVERLAY"] = str(Path(args.model_overlay).resolve())
     return int(args.func(args))
 
 

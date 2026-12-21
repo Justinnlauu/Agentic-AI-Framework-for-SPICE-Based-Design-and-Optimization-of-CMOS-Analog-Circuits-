@@ -79,36 +79,62 @@ def propose_bandgap_moves(
                 "v_ref_err_mv",
             ))
 
-    # 2. Power ceiling violation -> scale (R_ptat, R_ctat, R_out) UP together so Vref stays constant!
-    if "p_dc_w" in failed and all(k in pmap for k in ("r_ptat", "r_ctat", "r_out")):
-        p_tgt = next((c.target for c in spec.constraints if c.metric == "p_dc_w"), 150e-6)
-        p_act = float(diag["p_dc_w"] or p_tgt * 1.5)
-        scale = min(2.5, max(1.15, (p_act / max(p_tgt, 1e-9)) * 1.15))
-        cand = dict(base)
-        cand["r_ptat"] = snap_value(base["r_ptat"] * scale, pmap["r_ptat"])
-        cand["r_ctat"] = snap_value(base["r_ctat"] * scale, pmap["r_ctat"])
-        # Preserve Vref ratio using exact trimmed r_out * scale
-        r_out_base = float(diag["analytical_r_out_trim_ohm"] or base["r_out"])
-        cand["r_out"] = snap_value(r_out_base * scale, pmap["r_out"])
-        moves.append((
-            snap_params(cand, spec.parameters),
-            f"Bandgap skill: co-scale (R_ptat, R_ctat, R_out) by {scale:.2f}x to cut P_dc at constant Vref",
-            "p_dc_w",
-        ))
+    # 2. Power ceiling violation -> cut error-amp tail bias v_bn first (dominant power consumer on 65nm!),
+    #    then co-scale (R_ptat, R_ctat, R_out) UP together only while resistors have headroom.
+    if "p_dc_w" in failed:
+        if "v_bn" in pmap and base["v_bn"] > pmap["v_bn"].min_val + 0.02:
+            cand_vb = dict(base)
+            cand_vb["v_bn"] = snap_value(base["v_bn"] - 0.045, pmap["v_bn"])
+            if abs(cand_vb["v_bn"] - base["v_bn"]) > 1e-6:
+                moves.append((
+                    snap_params(cand_vb, spec.parameters),
+                    f"Bandgap skill: lower error-amp tail bias v_bn ({base['v_bn']:.3f} -> {cand_vb['v_bn']:.3f} V) to cut tail power & boost EA loop gain",
+                    "p_dc_w",
+                ))
+        if all(k in pmap for k in ("r_ptat", "r_ctat", "r_out")):
+            has_headroom = all(base[k] < 0.85 * pmap[k].max_val for k in ("r_ptat", "r_ctat", "r_out"))
+            if has_headroom:
+                p_tgt = next((c.target for c in spec.constraints if c.metric == "p_dc_w"), 150e-6)
+                p_act = float(diag["p_dc_w"] or p_tgt * 1.5)
+                scale = min(1.8, max(1.15, (p_act / max(p_tgt, 1e-9)) * 1.05))
+                # Cap scale so ratio stays intact and no resistor saturates max_val
+                max_safe_scale = min(pmap[k].max_val / max(base[k], 1.0) for k in ("r_ptat", "r_ctat", "r_out"))
+                scale = min(scale, max_safe_scale * 0.95)
+                if scale > 1.08:
+                    cand = dict(base)
+                    cand["r_ptat"] = snap_value(base["r_ptat"] * scale, pmap["r_ptat"])
+                    cand["r_ctat"] = snap_value(base["r_ctat"] * scale, pmap["r_ctat"])
+                    r_out_base = float(diag["analytical_r_out_trim_ohm"] or base["r_out"])
+                    cand["r_out"] = snap_value(r_out_base * scale, pmap["r_out"])
+                    moves.append((
+                        snap_params(cand, spec.parameters),
+                        f"Bandgap skill: co-scale (R_ptat, R_ctat, R_out) by {scale:.2f}x to cut P_dc at constant Vref",
+                        "p_dc_w",
+                    ))
 
-    # 3. PSRR below target -> lengthen PMOS current mirror channel length l_mir
-    if "psrr_db" in failed and "l_mir" in pmap:
+    # 3. PSRR below target -> smoothly lengthen PMOS mirror l_mir and widen error-amp input w_amp_in
+    if "psrr_db" in failed:
         psrr_tgt = next((c.target for c in spec.constraints if c.metric == "psrr_db"), 40.0)
         psrr_act = float(diag["psrr_db"] or 35.0)
-        # PSRR ~ 10*log10(L_mir) -> required L factor = 10^((target - actual + 2)/10)
-        l_scale = min(4.0, max(1.25, 10.0 ** ((psrr_tgt - psrr_act + 2.0) / 10.0)))
-        cand = dict(base)
-        cand["l_mir"] = snap_value(base["l_mir"] * l_scale, pmap["l_mir"])
-        moves.append((
-            snap_params(cand, spec.parameters),
-            f"Bandgap skill: lengthen mirror l_mir by {l_scale:.2f}x to raise output ro and PSRR >= {psrr_tgt:.0f} dB",
-            "psrr_db",
-        ))
+        if "l_mir" in pmap and base["l_mir"] < 0.92 * pmap["l_mir"].max_val:
+            l_scale = min(1.75, max(1.25, 10.0 ** ((psrr_tgt - psrr_act + 1.0) / 18.0)))
+            cand = dict(base)
+            cand["l_mir"] = snap_value(base["l_mir"] * l_scale, pmap["l_mir"])
+            if abs(cand["l_mir"] - base["l_mir"]) > 1e-12:
+                moves.append((
+                    snap_params(cand, spec.parameters),
+                    f"Bandgap skill: lengthen mirror l_mir by {l_scale:.2f}x to raise output ro and PSRR >= {psrr_tgt:.0f} dB",
+                    "psrr_db",
+                ))
+        if "w_amp_in" in pmap and base["w_amp_in"] < 0.85 * pmap["w_amp_in"].max_val:
+            cand_w = dict(base)
+            cand_w["w_amp_in"] = snap_value(base["w_amp_in"] * 1.4, pmap["w_amp_in"])
+            if abs(cand_w["w_amp_in"] - base["w_amp_in"]) > 1e-12:
+                moves.append((
+                    snap_params(cand_w, spec.parameters),
+                    f"Bandgap skill: widen EA input w_amp_in to boost error-amp loop gain & PSRR >= {psrr_tgt:.0f} dB",
+                    "psrr_db",
+                ))
 
     # 4. Saturation margin violation -> center error-amp v_bn (~0.50 V) & widen w_pmir
     if "min_sat_margin_v" in failed:

@@ -4,13 +4,13 @@ subckt folded_cascode_ota (vinp vinn vout vbn vbpfold vbpcas vbncas vdd vss)
 parameters w_in=14u l_in=180n w_tail=16u w_pfold=20u w_pcas=16u w_ncas=12u w_nmir=12u l_mir=250n
     MN_INP (n_f1 vinp n_tail vss) nch w=w_in l=l_in nf=4 m=1
     MN_INN (n_f2 vinn n_tail vss) nch w=w_in l=l_in nf=4 m=1
-    MN_TAIL (n_tail vbn vss vss) nch w=w_tail l=250n nf=4 m=1
-    MP_FOLD1 (n_f1 vbpfold vdd vdd) pch w=w_pfold l=200n nf=4 m=1
-    MP_FOLD2 (n_f2 vbpfold vdd vdd) pch w=w_pfold l=200n nf=4 m=1
-    MP_CAS1 (n_mir vbpcas n_f1 vdd) pch w=w_pcas l=180n nf=4 m=1
-    MP_CAS2 (vout vbpcas n_f2 vdd) pch w=w_pcas l=180n nf=4 m=1
-    MN_CS1 (n_mir vbncas n_n1 vss) nch w=w_ncas l=180n nf=4 m=1
-    MN_CS2 (vout vbncas n_n2 vss) nch w=w_ncas l=180n nf=4 m=1
+    MN_TAIL (n_tail vbn vss vss) nch w=w_tail l=l_mir nf=4 m=1
+    MP_FOLD1 (n_f1 vbpfold vdd vdd) pch w=w_pfold l=l_mir nf=4 m=1
+    MP_FOLD2 (n_f2 vbpfold vdd vdd) pch w=w_pfold l=l_mir nf=4 m=1
+    MP_CAS1 (n_mir vbpcas n_f1 vdd) pch w=w_pcas l=l_mir nf=4 m=1
+    MP_CAS2 (vout vbpcas n_f2 vdd) pch w=w_pcas l=l_mir nf=4 m=1
+    MN_CS1 (n_mir vbncas n_n1 vss) nch w=w_ncas l=l_mir nf=4 m=1
+    MN_CS2 (vout vbncas n_n2 vss) nch w=w_ncas l=l_mir nf=4 m=1
     MN_MIR1 (n_n1 n_mir vss vss) nch w=w_nmir l=l_mir nf=4 m=1
     MN_MIR2 (n_n2 n_mir vss vss) nch w=w_nmir l=l_mir nf=4 m=1
 ends folded_cascode_ota

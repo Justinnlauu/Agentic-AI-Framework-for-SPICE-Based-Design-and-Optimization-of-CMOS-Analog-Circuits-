@@ -6,9 +6,9 @@ parameters w_in=12u l_in=180n w_load=10u l_load=250n w_tail=14u w_out_p=24u w_ou
     MN_INN (n_stg1 vinn n_tail vss) nch w=w_in l=l_in nf=4 m=1
     MP_LD1 (n_mir n_mir vdd vdd) pch w=w_load l=l_load nf=4 m=1
     MP_LD2 (n_stg1 n_mir vdd vdd) pch w=w_load l=l_load nf=4 m=1
-    MN_TAIL (n_tail vbn vss vss) nch w=w_tail l=250n nf=4 m=1
-    MP_OUT (vout n_stg1 vdd vdd) pch w=w_out_p l=250n nf=8 m=1
-    MN_OUT (vout vbn vss vss) nch w=w_out_n l=250n nf=6 m=1
+    MN_TAIL (n_tail vbn vss vss) nch w=w_tail l=l_load nf=4 m=1
+    MP_OUT (vout n_stg1 vdd vdd) pch w=w_out_p l=l_load nf=8 m=1
+    MN_OUT (vout vbn vss vss) nch w=w_out_n l=l_load nf=6 m=1
     C_C (n_stg1 n_rz) capacitor c=c_c
     R_Z (n_rz vout) resistor r=r_z
 ends miller_opamp

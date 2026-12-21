@@ -31,7 +31,7 @@ TIER2_TIER3_CASES = [
         "telescopic_ota",
         11,
         350.0,
-        28.06,
+        30.02,
         {"dc_gain", "ugbw", "phase_margin", "power_ceiling", "output_swing", "min_sat_margin"},
     ),
     (
@@ -39,7 +39,7 @@ TIER2_TIER3_CASES = [
         "folded_cascode_ota",
         12,
         220.0,
-        33.12,
+        39.04,
         {"dc_gain", "ugbw", "phase_margin", "power_ceiling", "output_swing", "min_sat_margin"},
     ),
     (

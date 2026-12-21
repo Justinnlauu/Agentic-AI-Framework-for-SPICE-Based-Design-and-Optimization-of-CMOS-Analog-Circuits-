@@ -162,13 +162,14 @@ class ProjectLedger:
         return diff
 
     @staticmethod
-    def _rank_key(rec: IterationRecord) -> tuple[int, int, float, float]:
-        """Lower tuple is better: sim_ok -> all_hard_passed -> total_violation -> scalar_score."""
+    def _rank_key(rec: IterationRecord) -> tuple[int, int, float, float, float]:
+        """Lower tuple is better: sim_ok -> all_hard_passed -> svs (L1) -> total_violation (L2) -> scalar_score."""
         if not rec.sim_ok or rec.digest is None:
-            return (1, 1, 1e9, 1e9)
+            return (1, 1, 1e9, 1e9, 1e9)
         return (
             0,
             0 if rec.digest.all_hard_passed else 1,
+            rec.digest.svs,
             rec.digest.total_violation,
             rec.digest.scalar_score,
         )

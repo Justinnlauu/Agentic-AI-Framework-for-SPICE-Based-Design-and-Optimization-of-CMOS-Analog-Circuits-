@@ -235,7 +235,7 @@ fom_definition:
   unit: MHz/mW
 reference_baseline:
   fom_ref: 350.0
-  area_ref_um2: 28.06
+  area_ref_um2: 30.02
   params:
     w_in: 1.6e-05
     l_in: 1.8e-07

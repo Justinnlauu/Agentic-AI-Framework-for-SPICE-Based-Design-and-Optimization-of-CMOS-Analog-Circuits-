@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
 import shutil
 import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
+
+import yaml
 
 from analog_agent.circuits.current_mirror import analyze_current_mirror
 from analog_agent.analysis.metrics import (
@@ -20,6 +24,63 @@ from analog_agent.bridge.pdk import format_eng, snap_params, snap_value
 from analog_agent.schemas import AnalysisDigest, DesignSpec, ParameterSpec
 
 _INCLUDE_RE = re.compile(r'^(\s*include\s+)(["\'])([^"\']+)\2(.*)$')
+_PLACEHOLDER_MODEL_RE = re.compile(r"^\s*model\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:bsim4|bjt|mos)\b", re.IGNORECASE)
+
+
+def load_model_overlay(
+    overlay_path: str | Path,
+) -> tuple[list[str], dict[str, str]]:
+    """Load an NDA-safe local PDK model overlay YAML/JSON file.
+
+    Schema::
+
+        model_includes:
+          - 'include "/path/to/pdk/models.scs" section=tt'
+          - 'include "/path/to/pdk/models.scs" section=tt_bip'
+        model_aliases:
+          pnp_sub: pnp2
+
+    Keeping this file outside git (e.g. under ``optimization/``) allows running
+    portable benchmark decks against commercial foundry PDKs (TSMC65, SilTerra,
+    etc.) without ever committing proprietary PDK paths or model text.
+    """
+    p = Path(overlay_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Model overlay file not found: {p}")
+    raw_text = p.read_text(encoding="utf-8")
+    data = json.loads(raw_text) if p.suffix.lower() == ".json" else yaml.safe_load(raw_text)
+    if not isinstance(data, Mapping):
+        return [], {}
+    includes = [str(x).strip() for x in (data.get("model_includes") or []) if str(x).strip()]
+    aliases = {
+        str(k).strip(): str(v).strip()
+        for k, v in (data.get("model_aliases") or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+    return includes, aliases
+
+
+def resolve_model_overlay(
+    model_includes: Sequence[str] | None = None,
+    model_aliases: Mapping[str, str] | None = None,
+    overlay_path: str | Path | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """Resolve foundry model includes/aliases from explicit args or ``ANALOG_AGENT_MODEL_OVERLAY``."""
+    inc: list[str] = []
+    aliases: dict[str, str] = {}
+    env_overlay = overlay_path or os.environ.get("ANALOG_AGENT_MODEL_OVERLAY")
+    if env_overlay and Path(env_overlay).is_file():
+        f_inc, f_aliases = load_model_overlay(env_overlay)
+        inc.extend(f_inc)
+        aliases.update(f_aliases)
+    if model_includes:
+        for item in model_includes:
+            s = str(item).strip()
+            if s:
+                inc.append(s if s.lower().startswith("include ") else f'include "{s}"')
+    if model_aliases:
+        aliases.update({str(k): str(v) for k, v in model_aliases.items()})
+    return list(dict.fromkeys(inc)), aliases
 
 
 def _format_param_value(val: float, spec: ParameterSpec | None) -> str:
@@ -44,6 +105,8 @@ def render_run_deck(
     *,
     deck_name: str = "run.scs",
     extra_vars: Mapping[str, float] | None = None,
+    model_includes: Sequence[str] | None = None,
+    model_aliases: Mapping[str, str] | None = None,
 ) -> tuple[Path, list[Path], str]:
     """Render an immutable, self-contained run deck into *out_dir*.
 
@@ -53,6 +116,9 @@ def render_run_deck(
       ``../tb/*.scs``) into *out_dir* and rewrites their include lines to basenames so
       both local Spectre and remote SSH ``SpectreSimulator(include_files=...)`` work
       identically while leaving remote PDK model includes untouched.
+    - Optionally applies an NDA-safe foundry PDK overlay (*model_includes* and
+      *model_aliases*, or ``ANALOG_AGENT_MODEL_OVERLAY`` env var) to replace
+      placeholder ``model nch/pch/pnp_sub`` cards strictly inside *out_dir*.
 
     Returns ``(run_deck_path, local_include_files, sha256_hex)``.
     """
@@ -61,6 +127,9 @@ def render_run_deck(
         raise FileNotFoundError(f"Spectre run deck template not found: {src}")
     dest_dir = Path(out_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
+
+    eff_includes, eff_aliases = resolve_model_overlay(model_includes, model_aliases)
+    placeholder_names = {"nch", "pch", "pnp_sub", *eff_aliases.keys()}
 
     spec_map = {p.name: p for p in param_specs}
     snapped = snap_params(params, param_specs)
@@ -72,6 +141,13 @@ def render_run_deck(
     staged_includes: list[Path] = []
     seen_includes: set[str] = set()
     in_params_block = False
+    overlay_injected = False
+
+    def _inject_overlay() -> None:
+        nonlocal overlay_injected
+        if eff_includes and not overlay_injected:
+            rendered_lines.extend(eff_includes)
+            overlay_injected = True
 
     for line in raw_text.splitlines():
         stripped = line.lstrip()
@@ -88,16 +164,29 @@ def render_run_deck(
             in_params_block = updated.rstrip().endswith("\\")
             continue
 
+        if eff_includes:
+            m_mod = _PLACEHOLDER_MODEL_RE.match(line)
+            if m_mod and m_mod.group(1) in placeholder_names:
+                _inject_overlay()
+                continue
+
         inc_match = _INCLUDE_RE.match(line)
         if inc_match:
             prefix, quote, raw_inc, suffix = inc_match.groups()
             inc_path = Path(raw_inc)
             resolved_local = (src.parent / inc_path).resolve() if not inc_path.is_absolute() else inc_path
             if resolved_local.is_file():
+                _inject_overlay()
                 staged_name = resolved_local.name
                 staged_path = dest_dir / staged_name
                 if staged_name not in seen_includes:
-                    shutil.copy2(resolved_local, staged_path)
+                    if eff_aliases:
+                        inc_txt = resolved_local.read_text(encoding="utf-8", errors="replace")
+                        for old_m, new_m in eff_aliases.items():
+                            inc_txt = re.sub(rf"\b{re.escape(old_m)}\b", new_m, inc_txt)
+                        staged_path.write_text(inc_txt, encoding="utf-8")
+                    else:
+                        shutil.copy2(resolved_local, staged_path)
                     staged_includes.append(staged_path)
                     seen_includes.add(staged_name)
                 rendered_lines.append(f"{prefix}{quote}{staged_name}{quote}{suffix}")
@@ -105,6 +194,7 @@ def render_run_deck(
 
         rendered_lines.append(line)
 
+    _inject_overlay()
     rendered_text = "\n".join(rendered_lines) + "\n"
     deck_path = dest_dir / deck_name
     deck_path.write_text(rendered_text, encoding="utf-8")
@@ -167,6 +257,8 @@ def evaluate_point(
     *,
     sim_mode: str = "ax",
     project_dir: str | Path | None = None,
+    model_includes: Sequence[str] | None = None,
+    model_aliases: Mapping[str, str] | None = None,
 ) -> tuple[Any, AnalysisDigest, str, Path]:
     """Render deck, run Spectre once, analyze PSF output, and return full results."""
     from virtuoso_bridge.spectre.runner import spectre_mode_args
@@ -180,6 +272,8 @@ def evaluate_point(
         spec.parameters,
         run_dir,
         extra_vars=spec.testbench_vars,
+        model_includes=model_includes,
+        model_aliases=model_aliases,
     )
 
     run_params: dict[str, Any] = {"spectre_args": spectre_mode_args(sim_mode)}
@@ -240,6 +334,8 @@ def evaluate_batch(
     max_workers: int = 4,
     sim_mode: str = "ax",
     project_dir: str | Path | None = None,
+    model_includes: Sequence[str] | None = None,
+    model_aliases: Mapping[str, str] | None = None,
 ) -> list[tuple[Any, AnalysisDigest, str, Path]]:
     """Hands-free batch Spectre evaluation over multiple parameter points."""
     from virtuoso_bridge.spectre.runner import spectre_mode_args
@@ -263,6 +359,8 @@ def evaluate_batch(
             spec.parameters,
             pt_dir,
             extra_vars=spec.testbench_vars,
+            model_includes=model_includes,
+            model_aliases=model_aliases,
         )
         run_params: dict[str, Any] = {"spectre_args": list(mode_args)}
         if inc_files:

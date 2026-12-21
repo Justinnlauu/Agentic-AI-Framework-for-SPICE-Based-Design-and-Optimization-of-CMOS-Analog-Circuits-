@@ -792,20 +792,41 @@ def analyze_current_mirror(
                     r_out_dc_ohm = 1e12
 
                 # Compliance voltage: smallest headroom from rail where |I - I_nom| / I_nom <= tol
+                # Use linear interpolation between adjacent sweep points to avoid staircase quantization plateaus.
                 ref_i = i_vec[nom_idx]
                 if ref_i > 1e-18:
                     tol_frac = spec.compliance_tol_pct / 100.0
                     if spec.polarity == "nmos":
                         # Sweep increasing from 0 -> VDD; find lowest V_out meeting tolerance
-                        for v_pt, i_pt in zip(v_vec, i_vec):
-                            if abs(i_pt - ref_i) / ref_i <= tol_frac:
-                                v_out_min_v = v_pt
+                        for idx, (v_pt, i_pt) in enumerate(zip(v_vec, i_vec)):
+                            err = abs(i_pt - ref_i) / ref_i
+                            if err <= tol_frac:
+                                if idx > 0:
+                                    v_prev = v_vec[idx - 1]
+                                    err_prev = abs(i_vec[idx - 1] - ref_i) / ref_i
+                                    if err_prev > tol_frac and err_prev > err:
+                                        frac = (err_prev - tol_frac) / (err_prev - err)
+                                        v_out_min_v = v_prev + frac * (v_pt - v_prev)
+                                    else:
+                                        v_out_min_v = v_pt
+                                else:
+                                    v_out_min_v = v_pt
                                 break
                     else:
                         # PMOS: compliance headroom is (VDD - V_out_max)
-                        for v_pt, i_pt in zip(reversed(v_vec), reversed(i_vec)):
-                            if abs(i_pt - ref_i) / ref_i <= tol_frac:
-                                v_out_min_v = max(0.0, spec.vdd_v - v_pt)
+                        rev_v = list(reversed(v_vec))
+                        rev_i = list(reversed(i_vec))
+                        for idx, (v_pt, i_pt) in enumerate(zip(rev_v, rev_i)):
+                            err = abs(i_pt - ref_i) / ref_i
+                            if err <= tol_frac:
+                                v_cross = v_pt
+                                if idx > 0:
+                                    v_prev = rev_v[idx - 1]
+                                    err_prev = abs(rev_i[idx - 1] - ref_i) / ref_i
+                                    if err_prev > tol_frac and err_prev > err:
+                                        frac = (err_prev - tol_frac) / (err_prev - err)
+                                        v_cross = v_prev + frac * (v_pt - v_prev)
+                                v_out_min_v = max(0.0, spec.vdd_v - v_cross)
                                 break
 
     # 3. AC Output Impedance -> r_out_ac & -3 dB output pole bandwidth

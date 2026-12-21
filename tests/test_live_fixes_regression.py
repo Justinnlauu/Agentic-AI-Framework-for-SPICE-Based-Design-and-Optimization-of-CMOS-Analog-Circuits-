@@ -289,3 +289,150 @@ def test_all_eight_benchmark_decks_pass_gate_2a_netlist_lint() -> None:
                 issues = parsed if isinstance(parsed, list) else parsed.get("issues", [])
                 errors = [i for i in issues if isinstance(i, dict) and i.get("severity") == "error"]
                 assert errors == [], f"Gate 2A lint errors in {scs}: {errors}"
+
+
+def test_nda_safe_model_overlay_replaces_placeholders_without_mutating_source(tmp_path: Path) -> None:
+    """render_run_deck with model_includes + model_aliases must strip placeholder models and
+    alias devices strictly inside out_dir without altering source benchmark files.
+    """
+    from analog_agent.bridge.runner import load_model_overlay, render_run_deck
+
+    src_dir = tmp_path / "bench"
+    (src_dir / "netlist" / "dut").mkdir(parents=True)
+    (src_dir / "netlist" / "runs").mkdir(parents=True)
+    dut = src_dir / "netlist" / "dut" / "bg.scs"
+    dut.write_text("subckt bg (vref vss)\n  Q_1 (vss vss vref) pnp_sub m=1\nends bg\n", encoding="utf-8")
+    run_tpl = src_dir / "netlist" / "runs" / "run_base.scs"
+    run_tpl.write_text(
+        'simulator lang=spectre\nparameters w_unit=2u\n'
+        'model nch bsim4 type=n\nmodel pch bsim4 type=p\nmodel pnp_sub bjt type=pnp\n'
+        'include "../dut/bg.scs"\n',
+        encoding="utf-8",
+    )
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(
+        'model_includes:\n'
+        '  - \'include "/pdk/generic65/models.scs" section=tt\'\n'
+        'model_aliases:\n'
+        '  pnp_sub: pnp2\n',
+        encoding="utf-8",
+    )
+    inc, aliases = load_model_overlay(overlay)
+    spec = default_current_mirror_spec("cm_ov")
+    out_dir = tmp_path / "out"
+    deck, staged, _sha = render_run_deck(
+        run_tpl, spec.initial_params, spec.parameters, out_dir, model_includes=inc, model_aliases=aliases
+    )
+    rendered = deck.read_text(encoding="utf-8")
+    assert 'include "/pdk/generic65/models.scs" section=tt' in rendered
+    assert "model nch bsim4" not in rendered
+    assert "model pnp_sub bjt" not in rendered
+    assert "pnp2" in (out_dir / "bg.scs").read_text(encoding="utf-8")
+    # Source DUT must remain untouched
+    assert "pnp_sub" in dut.read_text(encoding="utf-8")
+
+
+def test_weak_inversion_saturation_and_spec_aligned_sat_margin() -> None:
+    """Conducting weak-inversion saturation (region=3) with adequate Vds-Vdsat must pass saturation checks,
+    and default_min_sat_margin_v=0.04 must honor 40 mV cascode specs without false Priority-1 errors.
+    """
+    from analog_agent.analysis.metrics import build_structured_diagnostics
+
+    op_data = {
+        "I_DUT.MN_INP:region": 3.0,
+        "I_DUT.MN_INP:ids": 20e-6,
+        "I_DUT.MN_INP:vds": 0.35,
+        "I_DUT.MN_INP:vdsat": 0.11,
+        "I_DUT.MP_CAS1:region": 2.0,
+        "I_DUT.MP_CAS1:ids": 20e-6,
+        "I_DUT.MP_CAS1:vds": -0.245,
+        "I_DUT.MP_CAS1:vdsat": -0.200,
+    }
+    ops, min_sat, diags = extract_all_transistor_ops(op_data, default_min_sat_margin_v=0.04)
+    assert len(ops) == 2
+    assert all(t.role_ok is True for t in ops)
+    assert min_sat is not None and abs(min_sat - 0.045) < 1e-3
+    assert diags == []
+    sdiags = build_structured_diagnostics(ops, [], default_min_sat_margin_v=0.04)
+    assert sdiags == []
+
+    # Cutoff (region=0) or triode (region=1) must still fail
+    op_bad = {"I_DUT.MN_INP:region": 1.0, "I_DUT.MN_INP:ids": 20e-6, "I_DUT.MN_INP:vds": 0.05, "I_DUT.MN_INP:vdsat": 0.12}
+    ops_bad, _, diags_bad = extract_all_transistor_ops(op_bad, default_min_sat_margin_v=0.04)
+    assert ops_bad[0].role_ok is False
+    assert len(diags_bad) == 1
+
+
+def test_current_mirror_v_out_min_linear_interpolation(tmp_path: Path) -> None:
+    """v_out_min_v must linearly interpolate between coarse dcSweep grid points."""
+    raw_dir = tmp_path / "run.raw"
+    raw_dir.mkdir(parents=True)
+    (raw_dir / "dcOp.dc").write_text(
+        'HEADER\n"PSFversion" "1.00"\nTYPE\n"V" FLOAT DOUBLE\n"I" FLOAT DOUBLE\nVALUE\n'
+        '"V_OUT:p" -5.0e-5\n"I_REF:p" 5.0e-5\nEND\n',
+        encoding="utf-8",
+    )
+    # 50 mV coarse sweep: at 0.25V err=4%, at 0.30V err=0% -> 2% crossing must interpolate to exactly 0.275V!
+    (raw_dir / "dcSweep.dc").write_text(
+        'HEADER\n"PSFversion" "1.00"\nTYPE\n"V" FLOAT DOUBLE\n"I" FLOAT DOUBLE\n'
+        'SWEEP\n"v_out_bias" "V"\nTRACE\n"V_OUT:p" "I"\nVALUE\n'
+        '"v_out_bias" 0.20\n"V_OUT:p" -4.5e-5\n'
+        '"v_out_bias" 0.25\n"V_OUT:p" -4.8e-5\n'
+        '"v_out_bias" 0.30\n"V_OUT:p" -5.0e-5\n'
+        '"v_out_bias" 0.60\n"V_OUT:p" -5.0e-5\nEND\n',
+        encoding="utf-8",
+    )
+    # default compliance_tol_pct=5.0%: 0.20V (err=10%) -> 0.25V (err=4%), 5% crossing = 0.20 + (5/6)*0.05 = 0.241667V
+    spec = default_current_mirror_spec("cm_interp", vdd_v=1.2, i_ref_a=50e-6)
+    dig = analyze_current_mirror(raw_dir, spec, sim_ok=True)
+    assert dig.metrics["v_out_min_v"] is not None
+    assert abs(dig.metrics["v_out_min_v"] - (0.20 + (5.0 / 6.0) * 0.05)) < 1e-4
+
+
+def test_ledger_rank_key_prioritizes_l1_svs_before_l2_total_violation() -> None:
+    """ProjectLedger._rank_key must prefer lower L1 SVS even if L2 total_violation is slightly higher."""
+    from analog_agent.optimizer.ledger import ProjectLedger
+    from analog_agent.schemas import AnalysisDigest, IterationRecord
+
+    r_two_fails = IterationRecord(
+        iter_id=1,
+        params={"x": 1.0},
+        sim_ok=True,
+        digest=AnalysisDigest(circuit_type="test", sim_ok=True, all_hard_passed=False, svs=0.0608, total_violation=0.0045, scalar_score=4.5),
+    )
+    r_one_fail = IterationRecord(
+        iter_id=2,
+        params={"x": 2.0},
+        sim_ok=True,
+        digest=AnalysisDigest(circuit_type="test", sim_ok=True, all_hard_passed=False, svs=0.0492, total_violation=0.0048, scalar_score=4.8),
+    )
+    assert ProjectLedger._rank_key(r_one_fail) < ProjectLedger._rank_key(r_two_fails)
+
+
+def test_stability_cascode_centering_adapts_to_measured_vth() -> None:
+    """propose_stability_compensation_moves must adapt cascode bias targets to measured PDK vth_v."""
+    from analog_agent.analysis.stability import propose_stability_compensation_moves
+    from analog_agent.schemas import AnalysisDigest, DesignSpec, SpecMargin, TransistorOP
+    import yaml
+
+    repo_root = Path(__file__).resolve().parents[1]
+    spec = DesignSpec.model_validate(
+        yaml.safe_load((repo_root / "benchmarks/tier2/telescopic_ota/spec.yaml").read_text(encoding="utf-8"))
+    )
+    dig = AnalysisDigest(
+        circuit_type=spec.circuit_type,
+        sim_ok=True,
+        all_hard_passed=False,
+        svs=0.5,
+        transistors=[
+            TransistorOP(inst="MN_TAIL", region=2, vth_v=0.28, vds_v=0.14, vdsat_v=0.12, sat_margin_v=0.02),
+            TransistorOP(inst="MP_LD1", region=2, vth_v=-0.30, vds_v=-0.20, vdsat_v=-0.15, sat_margin_v=0.05),
+        ],
+        margins=[SpecMargin(metric="min_sat_margin_v", op=">=", actual=0.02, target=0.04, normalized_violation=0.5, passed=False, hard=True)],
+    )
+    moves = propose_stability_compensation_moves(dig, spec, dict(spec.initial_params))
+    assert moves, "Expected measured-Vth cascode centering move"
+    cand, rationale, target = moves[0]
+    assert target == "min_sat_margin_v"
+    assert "Vtn=0.28V" in rationale
+    assert cand["v_bn"] < spec.initial_params["v_bn"]

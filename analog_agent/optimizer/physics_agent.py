@@ -91,6 +91,10 @@ class PhysicsGuidedOptimizer:
             return +1 if self.spec.objective_sense == "max" else -1
         return +1
 
+    @staticmethod
+    def _is_voltage_bias_param(p: ParameterSpec) -> bool:
+        return p.unit.strip().upper() == "V" or p.name.lower().startswith("v_")
+
     def _propose_step(
         self,
         base_params: Mapping[str, float],
@@ -103,6 +107,12 @@ class PhysicsGuidedOptimizer:
         if p.kind == "int":
             delta = max(1.0, round(step_frac * 4.0))
             new_val = snap_value(cur + direction * delta, p)
+        elif self._is_voltage_bias_param(p):
+            # Gate bias voltages control MOSFET Id exponentially/quadratically:
+            # clamp steps to ~15–45 mV so single steps never slam high-gain nodes into rails.
+            dv = min(0.045, max(0.015, step_frac * 0.14))
+            dv = max(dv, p.grid or 0.0)
+            new_val = snap_value(cur + direction * dv, p)
         else:
             span = max(p.max_val - p.min_val, 1e-18)
             raw_delta = max(abs(cur) * step_frac, 0.05 * span * step_frac, p.grid or 0.0)
@@ -127,7 +137,7 @@ class PhysicsGuidedOptimizer:
         tgt_c = next((c for c in self.spec.constraints if c.metric == target_metric), None)
         if cur_m is None or tgt_c is None:
             return None
-        # Aim 10% past boundary for headroom
+        # Aim 5% past boundary for headroom
         if tgt_c.op == ">=":
             goal = tgt_c.target + max(0.05 * abs(tgt_c.target), 1e-6)
         elif tgt_c.op == "<=":
@@ -138,8 +148,15 @@ class PhysicsGuidedOptimizer:
         raw_dp = 0.85 * (dm_needed / slope_dm_dp)
         p = self._param_map[param_name]
         cur_p = float(base_params[param_name])
-        max_dp = max(abs(cur_p) * max(step_frac * 2.2, 0.35), 0.15 * (p.max_val - p.min_val))
-        min_dp = max(abs(cur_p) * 0.04, p.grid or 0.0)
+        span = max(p.max_val - p.min_val, 1e-18)
+        if self._is_voltage_bias_param(p):
+            max_dp = min(0.06, 0.25 * span)
+            min_dp = max(0.005, p.grid or 0.0)
+        else:
+            # Cap negative steps at -45% of current value so secant jumps never collapse W/L to min_val
+            rel_cap = 0.45 if raw_dp < 0 else max(step_frac * 2.2, 0.55)
+            max_dp = min(max(abs(cur_p) * rel_cap, p.grid or 0.0), 0.35 * span)
+            min_dp = max(abs(cur_p) * 0.04, p.grid or 0.0)
         if abs(raw_dp) < min_dp:
             return None
         clamped_dp = math.copysign(min(abs(raw_dp), max_dp), raw_dp)
@@ -149,6 +166,90 @@ class PhysicsGuidedOptimizer:
         cand = dict(base_params)
         cand[param_name] = new_val
         return snap_params(cand, self.spec.parameters)
+
+    def _propose_coupled_bias_and_gain_moves(
+        self,
+        digest: AnalysisDigest,
+        base_params: Mapping[str, float],
+        step_frac: float,
+    ) -> list[tuple[dict[str, float], str, str]]:
+        """Propose coupled co-scaling moves that preserve DC operating-point balance on real silicon.
+
+        1. Active-load power/gain co-scaling: scaling ``(w_in, w_load)`` down together (or
+           ``(l_in, l_load)`` up together) cuts ``P_dc`` and boosts ``A_v`` while keeping
+           high-gain quiescent ``Vout`` centered near ``VDD/2``.
+        2. Multi-stage gain co-scaling: lengthening both input and load/mirror lengths
+           ``(l_in, l_load / l_pload / l_mir)`` simultaneously boosts both NMOS & PMOS ``ro``.
+        """
+        moves: list[tuple[dict[str, float], str, str]] = []
+        failed = {m.metric for m in digest.margins if m.hard and not m.passed}
+        pmap = self._param_map
+        sf = max(0.15, min(step_frac, 0.35))
+
+        # 1. Power ceiling on active-load stages (e.g. common-source): co-scale W down or L up together
+        if "p_dc_w" in failed and "w_in" in pmap and "w_load" in pmap and "v_bn" not in pmap:
+            p_c = next((c for c in self.spec.constraints if c.metric == "p_dc_w"), None)
+            p_act = digest.metrics.get("p_dc_w")
+            ratio = 0.80
+            if p_c and p_act and p_act > p_c.target > 0:
+                ratio = max(0.55, min(0.92, (p_c.target / p_act) * 0.92))
+            cand_w = dict(base_params)
+            cand_w["w_in"] = snap_value(base_params["w_in"] * ratio, pmap["w_in"])
+            cand_w["w_load"] = snap_value(base_params["w_load"] * ratio, pmap["w_load"])
+            moves.append((
+                snap_params(cand_w, self.spec.parameters),
+                f"Coupled active-load skill: co-scale (w_in, w_load) by {ratio:.2f}x to cut P_dc at constant Vout",
+                "p_dc_w",
+            ))
+            if "l_in" in pmap and "l_load" in pmap:
+                l_scale = min(1.5, 1.0 / max(ratio, 0.5))
+                cand_l = dict(base_params)
+                cand_l["l_in"] = snap_value(base_params["l_in"] * l_scale, pmap["l_in"])
+                cand_l["l_load"] = snap_value(base_params["l_load"] * l_scale, pmap["l_load"])
+                moves.append((
+                    snap_params(cand_l, self.spec.parameters),
+                    f"Coupled active-load skill: co-scale (l_in, l_load) by {l_scale:.2f}x to cut P_dc & boost gain at constant Vout",
+                    "p_dc_w",
+                ))
+
+        # 2. DC gain boost on multi-stage / cascode OTAs when saturation is already healthy
+        if "gain_db" in failed and "min_sat_margin_v" not in failed:
+            g_c = next((c for c in self.spec.constraints if c.metric == "gain_db"), None)
+            g_act = digest.metrics.get("gain_db")
+            deficit_db = max(0.5, (g_c.target - g_act)) if (g_c and g_act is not None) else 4.0
+            l_pair = next(
+                (
+                    (a, b)
+                    for a, b in (("l_in", "l_load"), ("l_in", "l_pload"), ("l_in", "l_mir"))
+                    if a in pmap and b in pmap
+                ),
+                None,
+            )
+            if l_pair is not None:
+                la, lb = l_pair
+                # Adaptive step: gentle +12% when <2 dB short (avoids UGBW overshoot), up to +40% when far
+                gain_step = min(0.40, max(0.12, deficit_db * 0.055))
+                scale = 1.0 + gain_step
+                cand_g = dict(base_params)
+                cand_g[la] = snap_value(base_params[la] * scale, pmap[la])
+                cand_g[lb] = snap_value(base_params[lb] * scale, pmap[lb])
+                if cand_g[la] != base_params[la] or cand_g[lb] != base_params[lb]:
+                    moves.append((
+                        snap_params(cand_g, self.spec.parameters),
+                        f"Coupled gain skill: co-lengthen ({la}, {lb}) by {scale:.2f}x (+{deficit_db:.1f} dB needed) to raise NMOS+PMOS ro",
+                        "gain_db",
+                    ))
+                # Also offer gentle load-only length boost (preserves input-pair UGBW capacitance!)
+                cand_lb = dict(base_params)
+                cand_lb[lb] = snap_value(base_params[lb] * (1.0 + min(0.30, max(0.12, deficit_db * 0.05))), pmap[lb])
+                if cand_lb[lb] != base_params[lb]:
+                    moves.append((
+                        snap_params(cand_lb, self.spec.parameters),
+                        f"Coupled gain skill: lengthen load {lb} to boost gain without increasing input capacitance",
+                        "gain_db",
+                    ))
+
+        return moves
 
     def _propose_matching_moves(
         self,
@@ -405,6 +506,9 @@ class PhysicsGuidedOptimizer:
                 skill_moves: list[tuple[dict[str, float], str, str]] = []
                 if self.use_matching_skill:
                     skill_moves.extend(self._propose_matching_moves(base_digest, base_params))
+                skill_moves.extend(
+                    self._propose_coupled_bias_and_gain_moves(base_digest, base_params, step_frac)
+                )
                 if self.use_bandgap_skill:
                     skill_moves.extend(propose_bandgap_moves(base_digest, self.spec, base_params, step_frac=step_frac))
                 if self.use_stability_skill:
@@ -425,7 +529,7 @@ class PhysicsGuidedOptimizer:
             if chosen_params is None:
                 candidate_moves: list[tuple[str, int, str, str, dict[str, float] | None]] = []
                 if self.use_physics_diagnostics and base_digest is not None:
-                    guidance = generate_physics_guidance(base_digest, self.spec)
+                    guidance = generate_physics_guidance(base_digest, self.spec, params=base_params)
                     target_m = str(guidance["primary_target"] or self.spec.objective_metric)
                     des_sign = self._desired_metric_sign(target_m, base_digest)
                     seen_knobs: set[str] = set()

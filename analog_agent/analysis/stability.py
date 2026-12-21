@@ -153,30 +153,47 @@ def propose_stability_compensation_moves(
                 "peaking_db",
             ))
 
-    # 3. Cascode OTAs (Telescopic & Folded): headroom-centered cascode bias stack alignment
+    # 3. Cascode OTAs (Telescopic & Folded): measured-Vth adaptive cascode bias stack alignment
     if ("telescopic" in ct or "folded" in ct) and (
         "min_sat_margin_v" in failed_metrics
         or "v_swing_v" in failed_metrics
         or "phase_margin_deg" in failed_metrics
     ):
         vdd = float(spec.vdd_v)
-        # First-principles headroom-centered targets across VDD (derived from Vth=0.35, Vov~0.16-0.20)
+        # Adapt to the active PDK's measured Vth from Spectre dcOpInfo when available (process-portable!),
+        # falling back to nominal 0.35 V when Vth is absent (offline compact models).
+        n_vths = [
+            abs(t.vth_v)
+            for t in digest.transistors
+            if t.vth_v is not None and t.inst.upper().startswith(("MN", "NM"))
+        ]
+        p_vths = [
+            abs(t.vth_v)
+            for t in digest.transistors
+            if t.vth_v is not None and t.inst.upper().startswith(("MP", "PM"))
+        ]
+        vth_n = (sum(n_vths) / len(n_vths)) if n_vths else 0.35
+        vth_p = (sum(p_vths) / len(p_vths)) if p_vths else 0.35
+        # Clamp measured Vth to physically sane CMOS range
+        vth_n = max(0.18, min(0.55, vth_n))
+        vth_p = max(0.18, min(0.55, vth_p))
+        vov_tail = 0.14 if n_vths else 0.17
         ideal_biases = (
             {
-                "v_bn": 0.35 + 0.17,
-                "v_bncas": 0.35 + 0.43,
-                "v_bpcas": vdd - (0.35 + 0.40),
-                "v_bp": vdd - (0.35 + 0.17),
+                "v_bn": vth_n + vov_tail,
+                "v_bncas": min(vdd - 0.25, vth_n + 0.54 if n_vths else 0.35 + 0.43),
+                "v_bpcas": max(0.25, vdd - (vth_p + 0.44 if p_vths else 0.35 + 0.40)),
+                "v_bp": vdd - (vth_p + 0.18),
             }
             if "telescopic" in ct
             else {
-                "v_bn": 0.35 + 0.17,
-                "v_bpfold": vdd - (0.35 + 0.20),
-                "v_bpcas": vdd - (0.35 + 0.45),
-                "v_bncas": 0.35 + 0.33,
+                "v_bn": vth_n + vov_tail,
+                "v_bpfold": vdd - (vth_p + 0.20),
+                "v_bpcas": max(0.25, vdd - (vth_p + 0.48 if p_vths else 0.35 + 0.45)),
+                "v_bncas": min(vdd - 0.35, vth_n + 0.36 if n_vths else 0.35 + 0.33),
             }
         )
-        # Coupled move pulling all cascode bias voltages 65% toward textbook headroom centers
+        # Coupled move pulling all cascode bias voltages 65% toward measured-Vth headroom centers
         cand = dict(base)
         changed = False
         for bname, target_v in ideal_biases.items():
@@ -193,7 +210,7 @@ def propose_stability_compensation_moves(
             )
             moves.append((
                 snap_params(cand, spec.parameters),
-                "Cascode stability/headroom skill: re-center coupled cascode bias stack for saturation & swing headroom",
+                f"Cascode stability/headroom skill: measured-Vth (Vtn={vth_n:.2f}V, Vtp={vth_p:.2f}V) bias stack centering",
                 tgt,
             ))
 

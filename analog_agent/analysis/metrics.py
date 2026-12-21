@@ -164,6 +164,26 @@ def _lookup_mos_field(op_data: Mapping[str, Any], inst_candidates: Sequence[str]
     return None
 
 
+def _is_saturation_region(
+    region: int | None,
+    id_a: float | None,
+    sat_margin_v: float | None,
+    min_margin_req: float | None,
+) -> bool:
+    """Return True for valid CMOS saturation: strong inversion (2) or conducting weak-inversion saturation (3)."""
+    if region == 2:
+        return True
+    if region == 3:
+        conducting = (id_a is None) or (abs(id_a) > 1e-11)
+        margin_ok = (
+            True
+            if (min_margin_req is None or sat_margin_v is None)
+            else (sat_margin_v >= min_margin_req)
+        )
+        return conducting and margin_ok
+    return False
+
+
 def _match_discovered_mos(discovered: Sequence[str], target_inst: str, op_data: Mapping[str, Any]) -> list[str]:
     """Match a schematic/role MOS name against discovered Spectre OP prefixes.
 
@@ -208,6 +228,8 @@ def _match_discovered_mos(discovered: Sequence[str], target_inst: str, op_data: 
 def extract_all_transistor_ops(
     op_data: Mapping[str, Any],
     device_roles: Sequence[DeviceRoleSpec] = (),
+    *,
+    default_min_sat_margin_v: float = 0.05,
 ) -> tuple[list[TransistorOP], float | None, list[str]]:
     """Extract ``TransistorOP`` records and evaluate role legality across any MOS circuit."""
     discovered = _discover_mos_prefixes(op_data)
@@ -293,7 +315,7 @@ def extract_all_transistor_ops(
         min_margin_req = (
             role.min_sat_margin_v
             if (role is not None and role.min_sat_margin_v is not None)
-            else (0.05 if exp_reg == "saturation" else None)
+            else (default_min_sat_margin_v if exp_reg == "saturation" else None)
         )
 
         role_ok: bool | None = None
@@ -304,11 +326,12 @@ def extract_all_transistor_ops(
                 if sat_margin_v is not None:
                     sat_margins.append(sat_margin_v)
                 margin_ok = True if (min_margin_req is None or sat_margin_v is None) else (sat_margin_v >= min_margin_req)
-                role_ok = (region == 2) and margin_ok
-                if region != 2:
+                sat_region_ok = _is_saturation_region(region, id_a, sat_margin_v, min_margin_req)
+                role_ok = sat_region_ok and margin_ok
+                if not sat_region_ok:
                     diagnostics.append(
                         f"{disp_name} is in {region_name} (region={region}, Vds={vds_v}, Vdsat={vdsat_v}); "
-                        "expected saturation (region=2)."
+                        "expected saturation (region=2 or conducting weak-inversion saturation region=3)."
                     )
                 elif not margin_ok and sat_margin_v is not None and min_margin_req is not None:
                     diagnostics.append(
@@ -522,6 +545,7 @@ def build_structured_diagnostics(
     *,
     sim_ok: bool = True,
     sim_errors: Sequence[str] = (),
+    default_min_sat_margin_v: float = 0.05,
 ) -> list[DiagnosticEntry]:
     """Emit structured diagnostics pinpointing off-region transistors and missed specs."""
     entries: list[DiagnosticEntry] = []
@@ -543,10 +567,12 @@ def build_structured_diagnostics(
         min_margin_req = (
             role.min_sat_margin_v
             if (role is not None and role.min_sat_margin_v is not None)
-            else (0.05 if exp_reg == "saturation" else None)
+            else (default_min_sat_margin_v if exp_reg == "saturation" else None)
         )
         if t.region is not None and exp_reg != "any":
-            if exp_reg == "saturation" and t.region != 2:
+            if exp_reg == "saturation" and not _is_saturation_region(
+                t.region, t.id_a, t.sat_margin_v, min_margin_req
+            ):
                 entries.append(
                     DiagnosticEntry(
                         kind="transistor_region",
@@ -1187,8 +1213,12 @@ def analyze_generic_psf(
             psf_cache[fp] = read_psf_ascii(fp)
             op_merged.update(psf_cache[fp])
 
+    spec_sat_req = next(
+        (float(c.target) for c in spec.constraints if c.metric == "min_sat_margin_v"),
+        0.05,
+    )
     transistors, min_sat_margin_v, diagnostics = extract_all_transistor_ops(
-        op_merged, spec.device_roles
+        op_merged, spec.device_roles, default_min_sat_margin_v=spec_sat_req
     )
     diagnostics.extend(extra_diagnostics)
 
@@ -1216,7 +1246,11 @@ def analyze_generic_psf(
     margins, all_hard_passed, total_violation, scalar_score = evaluate_constraints(metrics, spec)
     svs = compute_svs(margins)
     structured_diagnostics = build_structured_diagnostics(
-        transistors, margins, spec.device_roles, sim_ok=True
+        transistors,
+        margins,
+        spec.device_roles,
+        sim_ok=True,
+        default_min_sat_margin_v=spec_sat_req,
     )
     return AnalysisDigest(
         circuit_type=spec.circuit_type,
@@ -1368,6 +1402,8 @@ def generate_physics_guidance(
     digest: AnalysisDigest,
     spec: DesignSpec,
     sensitivity_rows: Sequence[Mapping[str, Any]] = (),
+    *,
+    params: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """Generate structured first-principles gm/Id and small-signal sizing recommendations."""
     pareto = list(digest.pareto_conflicts)
@@ -1380,15 +1416,61 @@ def generate_physics_guidance(
     primary_target = ""
 
     # Priority 1: Operating-region legality (saturation margin / triode / cutoff)
+    sat_spec_passed = any(
+        m.hard and m.passed and m.metric == "min_sat_margin_v" for m in digest.margins
+    )
     off_region = [
-        d for d in digest.structured_diagnostics if d.kind in ("transistor_region", "sat_margin")
+        d
+        for d in digest.structured_diagnostics
+        if d.kind == "transistor_region" or (d.kind == "sat_margin" and not sat_spec_passed)
     ]
+    power_failing = any(
+        m.hard and not m.passed and m.metric == "p_dc_w" for m in digest.margins
+    )
     if off_region:
         primary_target = "min_sat_margin_v"
         w_knobs = _match_params_by_role(spec, ("w_", "wf_", "w_unit"))
         bias_knobs = _match_params_by_role(spec, ("v_b", "v_cas"))
-        sat_knobs = list(dict.fromkeys(bias_knobs + w_knobs))
         for diag in off_region:
+            tgt_u = (diag.target or "").upper()
+            in_triode = diag.kind == "transistor_region" or (
+                diag.actual is not None and float(diag.actual) < 0.0
+            )
+            targeted_w: list[str] = []
+            if "TAIL" in tgt_u:
+                targeted_w = _match_params_by_role(spec, ("w_in", "w_tail"))
+            elif "LD" in tgt_u or "LOAD" in tgt_u:
+                targeted_w = _match_params_by_role(spec, ("w_pload", "w_load"))
+            elif "CAS" in tgt_u or "CS" in tgt_u:
+                targeted_w = _match_params_by_role(spec, ("w_ncas", "w_pcas", "w_cas"))
+            elif "OUT" in tgt_u:
+                targeted_w = _match_params_by_role(spec, ("w_out", "w_unit"))
+            elif "IN" in tgt_u:
+                targeted_w = _match_params_by_role(spec, ("w_in", "w_tail"))
+            elif "FOLD" in tgt_u:
+                targeted_w = _match_params_by_role(spec, ("w_pfold",))
+            elif "MIR" in tgt_u:
+                targeted_w = _match_params_by_role(spec, ("w_nmir", "w_pmir", "w_unit"))
+
+            # When power is ALSO over ceiling or a stacked device is in deep triode,
+            # lower tail bias v_bn FIRST (fixes both triode headroom & power in 1 step!)
+            # instead of widening transistors and burning more current.
+            if (power_failing or in_triode) and bias_knobs:
+                sat_knobs = list(dict.fromkeys(bias_knobs + targeted_w + w_knobs))
+            else:
+                sat_knobs = list(dict.fromkeys(targeted_w + bias_knobs + w_knobs))
+
+            knob_dirs: dict[str, int] = {}
+            for k in sat_knobs:
+                kl = k.lower()
+                if kl == "v_bn":
+                    knob_dirs[k] = -1  # Lower NMOS tail Vbn reduces Id -> frees headroom across whole stack
+                elif kl == "w_tail" and (power_failing or in_triode):
+                    knob_dirs[k] = -1  # Narrowing an over-driven tail cuts Id & frees Vds headroom
+                elif kl.startswith("v_bp") and power_failing:
+                    knob_dirs[k] = +1  # Higher PMOS Vbp cuts excess PMOS current
+                else:
+                    knob_dirs[k] = +1
             recommendations.append(
                 {
                     "priority": 1,
@@ -1396,9 +1478,10 @@ def generate_physics_guidance(
                     "offending_instance": diag.target,
                     "suggested_knobs": sat_knobs or [p.name for p in spec.parameters[:2]],
                     "direction": +1,
+                    "knob_directions": knob_dirs,
                     "physics_rule": (
-                        f"{diag.target} violates saturation ({diag.message}): re-center cascode/tail bias "
-                        "voltage or increase W (raise gm/Id, lower Vdsat = 2/(gm/Id)) to restore Vds - Vdsat >= 50 mV."
+                        f"{diag.target} violates saturation ({diag.message}): relieve excess stack current "
+                        "(lower v_bn) or widen headroom-limited device to restore Vds - Vdsat >= 50 mV."
                     ),
                 }
             )
@@ -1420,7 +1503,7 @@ def generate_physics_guidance(
         rule = ""
 
         if cat in ("dc_gain", "output_resistance"):
-            knobs = _match_params_by_role(spec, ("l_", "r_fb", "w_in", "w_n_core"))
+            knobs = _match_params_by_role(spec, ("l_", "r_fb", "w_in", "w_n_core", "v_bn"))
             direction = +1
             rule = (
                 f"{m.metric} below target ({m.actual} vs {m.target}): increase channel length L to boost "
@@ -1441,7 +1524,7 @@ def generate_physics_guidance(
                 "nulling resistor Rz (~1/gm2) to cancel RHP zero, or increase stage-2 gm2 to push non-dominant pole."
             )
         elif cat == "power_ceiling":
-            knobs = _match_params_by_role(spec, ("v_bn", "w_tail", "w_out", "w_bsink", "w_load", "w_pmir", "v_bp"))
+            knobs = _match_params_by_role(spec, ("v_bn", "v_bpfold", "v_bp", "w_tail", "w_out", "w_bsink", "w_load", "w_pmir"))
             direction = -1
             rule = (
                 f"{m.metric} exceeds ceiling ({m.actual} vs {m.target}): reduce tail/output bias current "
@@ -1452,14 +1535,25 @@ def generate_physics_guidance(
             direction = +1
             rule = (
                 f"{m.metric} missed target ({m.actual} vs {m.target}): widen output/mirror devices to lower "
-                "Vov/Vdsat headroom, lengthen L to reduce finite-ro slope, and center quiescent Vout near VDD/2."
+                "Vov/Vdsat headroom, adjust L to balance ro vs Vdsat, and center quiescent Vout near VDD/2."
             )
         elif cat == "ratio_error":
-            knobs = _match_params_by_role(spec, ("nf_out", "nf_ref", "l_mir", "w_unit"))
+            ratio_aligned = False
+            if params and "nf_out" in params and "nf_ref" in params and params["nf_ref"] > 0:
+                ratio_aligned = abs((params["nf_out"] / params["nf_ref"]) - spec.target_ratio) <= 1e-3
+            knobs = (
+                _match_params_by_role(spec, ("l_mir", "w_unit"))
+                if ratio_aligned
+                else _match_params_by_role(spec, ("nf_out", "nf_ref", "l_mir", "w_unit"))
+            )
             direction = +1
             rule = (
-                f"{m.metric} above target ({m.actual} vs {m.target}): align integer nf_out/nf_ref to target_ratio "
-                "first, then lengthen L to suppress channel-length modulation (lambda)."
+                f"{m.metric} above target ({m.actual} vs {m.target}): "
+                + (
+                    "integer finger ratio already matched; lengthen L to suppress channel-length modulation (lambda)."
+                    if ratio_aligned
+                    else "align integer nf_out/nf_ref to target_ratio first, then lengthen L to suppress channel-length modulation (lambda)."
+                )
             )
         elif m.metric == "v_ref_err_mv":
             knobs = _match_params_by_role(spec, ("r_out", "r_ptat", "r_ctat"))
@@ -1492,7 +1586,18 @@ def generate_physics_guidance(
             kl = k.lower()
             kdir = direction
             if cat == "power_ceiling" and (kl.startswith("v_bp") or kl.startswith("r_")):
-                kdir = +1  # Higher PMOS gate bias Vbp or larger bias resistor lowers current/power
+                kdir = +1  # Higher PMOS gate bias Vbp/Vbpfold or larger bias resistor lowers current/power
+            elif cat == "dc_gain" and kl == "v_bn":
+                kdir = -1  # Lower NMOS bias lowers Id -> higher gm/Id & higher ro -> higher DC gain
+            elif cat == "compliance_voltage" and kl == "l_mir":
+                # Distinguish Vdsat-headroom limit vs Early-voltage (ro) droop limit on real silicon:
+                # if M_OUT Vdsat is already well below compliance target, finite ro causes the droop -> lengthen L!
+                vdsats = [abs(t.vdsat_v) for t in digest.transistors if t.vdsat_v is not None]
+                max_vdsat = max(vdsats) if vdsats else None
+                if max_vdsat is not None and max_vdsat < 0.65 * m.target:
+                    kdir = +1  # Early-voltage droop limited -> lengthen L to raise ro
+                else:
+                    kdir = -1  # Headroom/Vdsat limited -> shorten L to reduce Vdsat
             elif cat == "ugbw" and (kl.startswith("l_") and kl != "l_pk" or kl == "c_c"):
                 kdir = -1  # Shorter L or smaller Cc increases UGBW/BW
             elif cat == "output_swing" and kl == "v_bp":
