@@ -383,17 +383,6 @@ def _write_master_reports_readme(rows: list[dict[str, Any]], gdocs_urls: dict[st
             f"| **{elabel}** | 3-Module | {emetrics} | {ecells} | [Report]({erel}/README.md) | [HTML]({erel}/circuit_report.html) | {gd_cell} |"
         )
 
-    if urls:
-        lines.extend([
-            "",
-            "## Live Two-Tab Google Docs Reports (All Module Schematics & ADE L / ViVA Graphs Embedded)",
-            "",
-            "| Circuit | Tab 1: Summary & Verification Report | Tab 2: Iteration Log & Rationale |",
-            "| :--- | :--- | :--- |",
-        ])
-        for k, u in urls.items():
-            lines.append(f"| `{k}` | [Open Tab 1]({u['tab1_url']}) | [Open Tab 2]({u['tab2_url']}) |")
-
     lines.append("")
     (REPORTS_ROOT / "README.md").write_text("\n".join(lines), encoding="utf-8")
 

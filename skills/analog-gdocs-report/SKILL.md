@@ -58,7 +58,7 @@ Invoke bare `gdocs` commands directly from the shell (so signed-in OAuth credent
    # Alternative (local Drive upload when not pushing figures to GitHub):
    gdocs mutate batch DOC_ID -f optimization/<project>/report_bundle/tab1_batch.json --tab t.0 --replace-all --auto-fit-tables
    ```
-   *(Using `tab1_url_batch.json` / `tab2_url_batch.json` compiles `{"op": "insert-image", "image_url": ...}` strictly on `docs.googleapis.com`, guaranteeing 100% visible embedded screenshots with zero `drive.googleapis.com` rate-limit failures!)*
+   *(Using `tab1_url_batch.json` / `tab2_url_batch.json` compiles `{"op": "insert-image", "image_uri": ...}` strictly on `docs.googleapis.com`, guaranteeing 100% visible embedded screenshots with zero `drive.googleapis.com` rate-limit failures!)*
 3. Create Tab 2 and populate the convergence plots, parameter trajectory, iteration change table, and rationale:
    ```bash
    gdocs mutate create-tab DOC_ID --title "Iteration Log & Rationale"

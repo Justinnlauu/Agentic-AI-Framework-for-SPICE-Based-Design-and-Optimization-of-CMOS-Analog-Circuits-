@@ -1,0 +1,93 @@
+{
+  "miller_opamp": {
+    "doc_id": "13TBhWmsx48IamQrddpWCKmBFqthwR0O99fDQs4LnPBI",
+    "tab1": "https://docs.google.com/document/d/13TBhWmsx48IamQrddpWCKmBFqthwR0O99fDQs4LnPBI/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/13TBhWmsx48IamQrddpWCKmBFqthwR0O99fDQs4LnPBI/edit?tab=t.cehdsrja9uls",
+    "images_tab1": 8,
+    "images_tab2": 2
+  },
+  "shunt_feedback_tia": {
+    "doc_id": "1jPzgPAXn-6xz7345W9q8GpMvLXfsVaKTvHnpYtSGq4c",
+    "tab1": "https://docs.google.com/document/d/1jPzgPAXn-6xz7345W9q8GpMvLXfsVaKTvHnpYtSGq4c/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1jPzgPAXn-6xz7345W9q8GpMvLXfsVaKTvHnpYtSGq4c/edit?tab=t.9hg98inf1zub",
+    "images_tab1": 8,
+    "images_tab2": 2
+  },
+  "02_common_source": {
+    "doc_id": "1RrtQx-KGVbsUgMylOdhhYeP6WPGxqtdd1drjo8OiAiM",
+    "images_tab1": 5,
+    "tab1": "https://docs.google.com/document/d/1RrtQx-KGVbsUgMylOdhhYeP6WPGxqtdd1drjo8OiAiM/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1RrtQx-KGVbsUgMylOdhhYeP6WPGxqtdd1drjo8OiAiM/edit?tab=t.yutaz56xsfjz",
+    "images_tab2": 2
+  },
+  "03_source_follower": {
+    "doc_id": "1FI4SKtHPeH0Rk5B0v-o1GMIdCbSVXuw3unOCHeX-RnQ",
+    "images_tab1": 5,
+    "tab1": "https://docs.google.com/document/d/1FI4SKtHPeH0Rk5B0v-o1GMIdCbSVXuw3unOCHeX-RnQ/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1FI4SKtHPeH0Rk5B0v-o1GMIdCbSVXuw3unOCHeX-RnQ/edit?tab=t.tj70p31s9gpk",
+    "images_tab2": 1
+  },
+  "04_common_gate": {
+    "doc_id": "1JBknKupxHAIExIIZ2Dxn8S_h3e2MgxZIf79X_HFHrT0",
+    "images_tab1": 5,
+    "tab1": "https://docs.google.com/document/d/1JBknKupxHAIExIIZ2Dxn8S_h3e2MgxZIf79X_HFHrT0/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1JBknKupxHAIExIIZ2Dxn8S_h3e2MgxZIf79X_HFHrT0/edit?tab=t.fp6p8oew9xd",
+    "images_tab2": 2
+  },
+  "01_diode_load": {
+    "doc_id": "1jDk8smunG55MiHz7hiq3EOs5ryqtJruzFnC067q2uYc",
+    "images_tab1": 5,
+    "tab1": "https://docs.google.com/document/d/1jDk8smunG55MiHz7hiq3EOs5ryqtJruzFnC067q2uYc/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1jDk8smunG55MiHz7hiq3EOs5ryqtJruzFnC067q2uYc/edit?tab=t.w7rq1j5coct6",
+    "images_tab2": 2
+  },
+  "07_beta_multiplier": {
+    "doc_id": "1c_RPWMbCz6g2KGLSFb_Rtl1gfOq-acbs_R8goHzH0I0",
+    "images_tab1": 5,
+    "tab1": "https://docs.google.com/document/d/1c_RPWMbCz6g2KGLSFb_Rtl1gfOq-acbs_R8goHzH0I0/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1c_RPWMbCz6g2KGLSFb_Rtl1gfOq-acbs_R8goHzH0I0/edit?tab=t.9hlsym5pwhs7",
+    "images_tab2": 2
+  },
+  "06_cascode_mirror": {
+    "doc_id": "1wWd6Ala8ZKMORzGoM7drOLChyaPDSovF7QkgTpNENvg",
+    "images_tab1": 6,
+    "tab1": "https://docs.google.com/document/d/1wWd6Ala8ZKMORzGoM7drOLChyaPDSovF7QkgTpNENvg/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1wWd6Ala8ZKMORzGoM7drOLChyaPDSovF7QkgTpNENvg/edit?tab=t.vdbxpz4dt019",
+    "images_tab2": 2
+  },
+  "05_current_mirror": {
+    "doc_id": "1tUpwZE86cQy1ufpAZq1_l-WkiQXd-G-_2s1S4j5LMzk",
+    "images_tab1": 6,
+    "tab1": "https://docs.google.com/document/d/1tUpwZE86cQy1ufpAZq1_l-WkiQXd-G-_2s1S4j5LMzk/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1tUpwZE86cQy1ufpAZq1_l-WkiQXd-G-_2s1S4j5LMzk/edit?tab=t.jybbj8tn9rtm",
+    "images_tab2": 2
+  },
+  "08_diff_pair": {
+    "doc_id": "10AQp8CcG_XKmteWSbuU0ISSWhxDtXlNo8g5t8NjMDdU",
+    "images_tab1": 5,
+    "tab1": "https://docs.google.com/document/d/10AQp8CcG_XKmteWSbuU0ISSWhxDtXlNo8g5t8NjMDdU/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/10AQp8CcG_XKmteWSbuU0ISSWhxDtXlNo8g5t8NjMDdU/edit?tab=t.83485wpwo71c",
+    "images_tab2": 2
+  },
+  "10_folded_cascode": {
+    "doc_id": "1wckVSvmA6nnWwg9JeI71m-OXJWUaXbi7vBx5T1IGIYQ",
+    "images_tab1": 8,
+    "tab1": "https://docs.google.com/document/d/1wckVSvmA6nnWwg9JeI71m-OXJWUaXbi7vBx5T1IGIYQ/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1wckVSvmA6nnWwg9JeI71m-OXJWUaXbi7vBx5T1IGIYQ/edit?tab=t.oahrje2ooxmb",
+    "images_tab2": 2
+  },
+  "09_telescopic_cascode": {
+    "doc_id": "1x0lGBWHXepiUCB-nfb9WEwEzYmdv1Hi5szYnNb-gACI",
+    "images_tab1": 8,
+    "tab1": "https://docs.google.com/document/d/1x0lGBWHXepiUCB-nfb9WEwEzYmdv1Hi5szYnNb-gACI/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1x0lGBWHXepiUCB-nfb9WEwEzYmdv1Hi5szYnNb-gACI/edit?tab=t.a90zcxuxhqr7",
+    "images_tab2": 2
+  },
+  "11_subthreshold_2t_ref": {
+    "doc_id": "1Ot-LuntTvDp29ezPdoNjZsMz588Xcvy_jglMLgxAA38",
+    "images_tab1": 5,
+    "tab1": "https://docs.google.com/document/d/1Ot-LuntTvDp29ezPdoNjZsMz588Xcvy_jglMLgxAA38/edit?tab=t.0",
+    "tab2": "https://docs.google.com/document/d/1Ot-LuntTvDp29ezPdoNjZsMz588Xcvy_jglMLgxAA38/edit?tab=t.pto7tpzgtrei",
+    "images_tab2": 2
+  }
+}

@@ -188,7 +188,9 @@ def test_circuit_report_bundle_generates_two_tabs_batch_json_and_figures(tmp_pat
     assert Path(manifest["readme_md"]).is_file()
     assert any(op["op"] == "insert-table" for op in t1_batch)
     assert sum(1 for op in t1_batch if op["op"] == "insert-image-from-file") >= 7
-    assert sum(1 for op in t1_url_batch if op["op"] == "insert-image") >= 7
+    url_imgs = [op for op in t1_url_batch if op["op"] == "insert-image"]
+    assert len(url_imgs) >= 7
+    assert all("image_uri" in op and "image_url" not in op for op in url_imgs)
     assert all(op["op"] != "insert-image-from-file" for op in t1_text_batch)
     assert any(op["op"] == "insert-table" for op in t2_batch)
     assert any(op["op"] == "insert-image-from-file" for op in t2_batch)
