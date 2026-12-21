@@ -11,10 +11,21 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from analog_agent.analysis.circuit_report import (
+    generate_circuit_report_bundle,
+    publish_bundle_to_gdocs,
+)
 from analog_agent.analysis.gm_id import synthesize_gm_id_initial_params
 from analog_agent.analysis.report import generate_full_report, load_campaign_trials
 from analog_agent.analysis.skill_eval import evaluate_all_skills, render_skill_evaluation_markdown
 from analog_agent.bridge.backannotate import sync_params_to_schematic
+from analog_agent.bridge.modular_builder import (
+    build_hierarchical_in_virtuoso,
+    build_modular_plan_for_circuit,
+    emit_modular_spectre,
+    render_hierarchy_diagram,
+    should_modularize,
+)
 from analog_agent.circuits.current_mirror import (
     build_current_mirror_schematic,
     default_current_mirror_spec,
@@ -978,6 +989,69 @@ def _cmd_backannotate(args: argparse.Namespace) -> int:
     return 0 if sync_out.get("check_ok") else 1
 
 
+def _cmd_circuit_report(args: argparse.Namespace) -> int:
+    corner_rows: list[dict[str, Any]] = []
+    if args.corners_json and Path(args.corners_json).is_file():
+        loaded = json.loads(Path(args.corners_json).read_text(encoding="utf-8"))
+        if isinstance(loaded, list):
+            corner_rows = loaded
+    manifest = generate_circuit_report_bundle(
+        args.project_dir,
+        output_dir=args.output_dir,
+        pdk_label=args.pdk_label,
+        schematic_pngs=args.schematic_png or [],
+        corner_rows=corner_rows,
+        raw_dir_override=args.raw_dir,
+    )
+    out: dict[str, Any] = {"manifest": manifest}
+    if args.publish_gdocs:
+        out["gdocs"] = publish_bundle_to_gdocs(manifest)
+    _print_json(out)
+    return 0
+
+
+def _cmd_build_modular(args: argparse.Namespace) -> int:
+    import yaml
+
+    proj = Path(args.project_dir)
+    spec_path = proj / "spec.yaml"
+    if not spec_path.is_file():
+        spec_path = proj / "project" / "spec.yaml"
+    if not spec_path.is_file():
+        raise FileNotFoundError(f"Could not find spec.yaml under {proj}")
+    spec = DesignSpec.model_validate(yaml.safe_load(spec_path.read_text(encoding="utf-8")))
+    rec_mod, reason = should_modularize(spec)
+    plan = build_modular_plan_for_circuit(spec, cell_prefix=args.cell_prefix)
+
+    out_dir = Path(args.output_dir) if args.output_dir else (proj / "modular_out")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    spectre_out = emit_modular_spectre(plan, out_dir / "netlist" / "dut")
+    diag_png = render_hierarchy_diagram(plan, out_dir / "topology_diagram.png")
+
+    result: dict[str, Any] = {
+        "recommended_modular": rec_mod,
+        "recommendation_reason": reason,
+        "hierarchy": plan.to_summary_dict(),
+        "spectre": spectre_out,
+        "topology_diagram_png": str(diag_png.resolve()),
+    }
+    if args.virtuoso:
+        if not args.lib:
+            raise ValueError("--lib is required when passing --virtuoso")
+        from virtuoso_bridge import VirtuosoClient
+
+        ledger = ProjectLedger(proj)
+        pdk = _load_or_placeholder_pdk(ledger)
+        client = VirtuosoClient.from_env(profile=args.profile)
+        if args.guard:
+            client.dialogs.enable_guard(protect_inflight=True)
+        result["virtuoso"] = build_hierarchical_in_virtuoso(
+            client, args.lib, plan, pdk, replace=bool(args.replace)
+        )
+    _print_json(result)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="analog-agent",
@@ -1187,6 +1261,35 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--seed", type=int, default=100)
     sp.add_argument("--markdown-out", default=None, help="Optional explicit path to copy summary.md.")
     sp.set_defaults(func=_cmd_benchmark_scorecard)
+
+    # circuit-report
+    sp = sub.add_parser(
+        "circuit-report",
+        help="Build a 2-tab circuit summary + iteration-rationale report bundle (with waveform graphs) and optionally publish to Google Docs.",
+    )
+    sp.add_argument("project_dir", help="Completed optimization project directory (containing spec.yaml + iterations.jsonl).")
+    sp.add_argument("--output-dir", default=None, help="Output directory for report bundle (default: <project_dir>/report_bundle).")
+    sp.add_argument("--pdk-label", default="65 nm CMOS", help="Clean generic process label for report header.")
+    sp.add_argument("--schematic-png", action="append", default=[], help="Optional Virtuoso schematic PNG path(s) to embed in Tab 1.")
+    sp.add_argument("--corners-json", default=None, help="Optional JSON list of corner verification rows.")
+    sp.add_argument("--raw-dir", default=None, help="Optional explicit PSF raw directory for waveform plotting.")
+    sp.add_argument("--publish-gdocs", action="store_true", help="Publish Tab 1, Tab 2, and all PNG figures directly to Google Docs via `gdocs`.")
+    sp.set_defaults(func=_cmd_circuit_report)
+
+    # build-modular
+    sp = sub.add_parser(
+        "build-modular",
+        help="Decompose a complex circuit into modular sub-blocks (Spectre subcircuits, block diagram, and optional Virtuoso leaf+top hierarchy).",
+    )
+    sp.add_argument("project_dir", help="Benchmark or project directory containing spec.yaml.")
+    sp.add_argument("--output-dir", default=None, help="Output directory for modular Spectre subcircuits and block diagram.")
+    sp.add_argument("--cell-prefix", default=None, help="Optional prefix for generated leaf & top cell names.")
+    sp.add_argument("--virtuoso", action="store_true", help="Also build leaf schematics, symbols, and top-level hierarchical schematic in Virtuoso.")
+    sp.add_argument("--lib", default=None, help="Target Virtuoso library (required with --virtuoso).")
+    sp.add_argument("--replace", action="store_true", help="Overwrite existing Virtuoso cells.")
+    sp.add_argument("--guard", action="store_true", help="Enable shared-CIW dialog guard.")
+    sp.add_argument("-p", "--profile", default=None)
+    sp.set_defaults(func=_cmd_build_modular)
 
     # backannotate
     sp = sub.add_parser("backannotate", help="Sync winning params to Virtuoso schematic with PDK CDF callbacks.")

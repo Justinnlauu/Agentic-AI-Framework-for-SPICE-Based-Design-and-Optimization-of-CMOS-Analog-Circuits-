@@ -110,3 +110,27 @@ Live hardware verification across both **65 nm CMOS GP** and **130 nm CMOS PAS**
 7. **Legacy Current-Mirror Schematic Pin-Label Shorts:** Upgraded `build_current_mirror_schematic` to `TopologySchematicBuilder` (**0 errors, 0 warnings** on both 2T and cascode mirrors).
 8. **BJT `:region` False-Positive MOSFET Detection & NDA-Safe PDK Model Overlay:** Filtered PNP/NPN BJTs out of MOS auto-discovery, and added `--model-overlay` / `ANALOG_AGENT_MODEL_OVERLAY` in `runner.py` & `cli.py` so commercial foundry PDKs overlay cleanly onto portable decks without ever touching git-tracked files.
 9. **Benchmark Netlist & Windows Transport Hardening:** Fixed `bandgap_ref.scs` error-amp feedback polarity, `telescopic_ota.scs` PMOS load wiring, length parameterization in `miller_opamp.scs` / `folded_cascode_ota.scs` / `telescopic_ota.scs`, transient Windows file-lock retry in `evaluate_point`, and `MAX_PATH`-safe cleanup in `campaign.py`.
+
+---
+
+## 6. Live Hierarchical Modular Circuit Build (Virtuoso IC6.1.8) & Two-Tab Google Docs Publishing
+
+### A. Live Cadence Virtuoso 3-Module Hierarchical Two-Stage Miller Op-Amp (`analog-hierarchical-modular`)
+
+Executed `build_hierarchical_in_virtuoso` (`analog_agent/bridge/modular_builder.py`) bottom-up on live **Cadence Virtuoso IC6.1.8** with shared-CIW dialog guard enabled (`status = clear`), generating 3 independent functional leaf schematics, 3 textbook box `symbol` views, and 1 left-to-right top-level hierarchical assembly (all visually verified via `capture_schematic_cell` PNG exports):
+
+| Cell | View(s) Built | Functional Role | `schCheck` Errors | `schCheck` Warnings | Status |
+| :--- | :--- | :--- | :---: | :---: | :---: |
+| `vb_mod_miller_diff_in` | `schematic` + `symbol` | Stage 1: 5T NMOS diff pair + active PMOS mirror + tail | **0** | 0 | **PASS** |
+| `vb_mod_miller_comp` | `schematic` + `symbol` | Isolated Miller `C_c` + nulling `R_z` compensation block | **0** | 2* | **PASS** |
+| `vb_mod_miller_cs_out` | `schematic` + `symbol` | Stage 2: Class-A PMOS CS output + NMOS bias sink | **0** | 0 | **PASS** |
+| `vb_mod_miller_top` | `schematic` (hierarchical) | Top-level left-to-right assembly (`I_DIFF_IN -> I_COMP -> I_CS_OUT`) | **0** | 4* | **PASS** |
+
+*\*Passive `analogLib` cap/res pin-direction warnings only; zero connectivity, floating-net, or electrical errors across all 4 cells.*
+
+### B. Live Two-Tab Google Docs Circuit Verification Reports (`analog-gdocs-report`)
+
+Executed `analog-agent circuit-report` + live `gdocs mutate batch` / `gdocs mutate insert-image-from-file` on two completed **65 nm CMOS GP** optimization runs (`tier3_shunt_feedback_tia` and 3-module `tier2_miller_opamp`):
+
+- **Tab 1 (`Summary & Verification Report`):** Populated atomically in pageless mode with auto-fitted tables (executive summary, modular architecture & inter-stage buses, winning sizing, nominal + PVT corner compliance, transistor OP & Pelgrom matching) and high-DPI PNG figure sections (`topology_diagram.png`, live Virtuoso `vb_mod_miller_{top,diff_in,cs_out}.png`, Spectre PSF `bode_response.png`, and `svs_convergence.png`). Inline PNG upload verified end-to-end via `gdocs mutate insert-image-from-file` (`topology_diagram.png` embedded cleanly; bulk multi-image uploads are subject to the shared plugin GCP project's `drive.googleapis.com` per-minute rate limit, so `tab1_text_batch.json` decouples pure-Docs publishing from Drive image uploads).
+- **Tab 2 (`Iteration Log & Rationale`):** Populated atomically on both live Google Docs with the complete 7-column iteration-by-iteration change table (`Iter`, `Phase`, `Targeted Metric`, `Parameter Changes`, `SVS`, `Accepted?`, `Rationale`) plus an accepted-milestone engineering walkthrough.

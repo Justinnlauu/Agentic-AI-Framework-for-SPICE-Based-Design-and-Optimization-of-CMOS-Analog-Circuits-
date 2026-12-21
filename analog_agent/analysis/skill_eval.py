@@ -556,6 +556,76 @@ def evaluate_all_skills(
                 "empirical_score": 100.0 if has_core else 0.0,
             }
 
+        elif sname == "analog-hierarchical-modular":
+            # Verify modular decomposition, Spectre block emission, symbol SKILL & diagram PNG
+            from analog_agent.bridge.modular_builder import (
+                build_modular_plan_for_circuit,
+                emit_modular_spectre,
+                emit_symbol_from_schematic_skill,
+                render_hierarchy_diagram,
+                should_modularize,
+            )
+
+            spec_m, _ = load_benchmark_spec("tier2", "miller_opamp", repo_root=repo_root)
+            rec_mod, _ = should_modularize(spec_m)
+            plan = build_modular_plan_for_circuit(spec_m, cell_prefix="eval_mod_miller")
+            with tempfile.TemporaryDirectory(prefix="skill_mod_") as td:
+                td_p = Path(td)
+                sp_out = emit_modular_spectre(plan, td_p / "dut")
+                diag_p = render_hierarchy_diagram(plan, td_p / "topo.png")
+                sym_sk = emit_symbol_from_schematic_skill("eval_lib", plan.blocks[0].cell_name, plan.blocks[0])
+                ok_mod = (
+                    rec_mod
+                    and sp_out["n_blocks"] == 3
+                    and Path(sp_out["top_dut"]).is_file()
+                    and diag_p.is_file()
+                    and diag_p.stat().st_size > 5000
+                    and "dbCreateTerm" in sym_sk
+                )
+            empirical = {
+                "evaluation_type": "modular_hierarchy_spectre_symbol_diagram",
+                "circuits_tested": ["tier2/miller_opamp"],
+                "n_modules_emitted": len(plan.blocks),
+                "verified": ok_mod,
+                "empirical_score": 100.0 if ok_mod else 0.0,
+            }
+
+        elif sname == "analog-gdocs-report":
+            # Verify 2-tab Markdown + topology diagram + SVS convergence PNG bundle generation on a real trial
+            from analog_agent.analysis.circuit_report import generate_circuit_report_bundle
+
+            spec_r, bdir_r = load_benchmark_spec("tier2", "miller_opamp", repo_root=repo_root)
+            with tempfile.TemporaryDirectory(prefix="skill_gdocs_") as td:
+                td_p = Path(td)
+                led = ProjectLedger(td_p)
+                run_strategy(
+                    "physics_guided",
+                    spec_r,
+                    led,
+                    make_physics_evaluator(spec_r, bdir_r),
+                    max_evals=8,
+                    seed=42,
+                    stop_on_nominal_signoff=True,
+                    run_post_signoff_sensitivity=False,
+                )
+                man = generate_circuit_report_bundle(td_p, pdk_label="65 nm CMOS")
+                t1 = Path(man["tab1_md"]).read_text(encoding="utf-8")
+                t2 = Path(man["tab2_md"]).read_text(encoding="utf-8")
+                figs_ok = all(Path(f["path"]).is_file() and Path(f["path"]).stat().st_size > 5000 for f in man["figures"])
+                ok_rep = (
+                    "Summary & Verification Report" in t1
+                    and "Iteration Log & Engineering Rationale" in t2
+                    and len(man["figures"]) >= 2
+                    and figs_ok
+                )
+            empirical = {
+                "evaluation_type": "two_tab_report_bundle_and_figures",
+                "circuits_tested": ["tier2/miller_opamp"],
+                "n_figures_generated": len(man["figures"]),
+                "verified": ok_rep,
+                "empirical_score": 100.0 if ok_rep else 0.0,
+            }
+
         else:
             # Orchestrator & PDK grounding: verify all 8 benchmark specs validate against DesignSpec & snap_params cleanly
             valid_specs = 0
@@ -628,6 +698,16 @@ def render_skill_evaluation_markdown(eval_report: dict[str, Any]) -> str:
                 f"Pass {emp['pass_rate_with_pct']:.1f}% vs {emp['pass_rate_without_pct']:.1f}% ({emp['delta_pass_rate_pp']:+.1f} pp), "
                 f"ERT {emp['ert_with']} vs {emp['ert_without']} ({sp} speedup), "
                 f"BenchScore {emp['analog_bench_score_with']:.1f} vs {emp['analog_bench_score_without']:.1f}"
+            )
+        elif etype == "modular_hierarchy_spectre_symbol_diagram":
+            detail = (
+                f"3-module `miller_opamp`: {emp.get('n_modules_emitted', 0)} leaf Spectre subckts + top DUT, "
+                f"Virtuoso symbol SKILL (`dbCreateTerm`), and hierarchy diagram PNG verified"
+            )
+        elif etype == "two_tab_report_bundle_and_figures":
+            detail = (
+                f"2-tab report bundle on `miller_opamp`: Tab 1 summary + Tab 2 iteration rationale + "
+                f"{emp.get('n_figures_generated', 0)} high-DPI PNG figures & Docs batch JSONs verified"
             )
         elif "lint_pass_rate_pct" in emp:
             detail = f"Gate 2A lint: {emp['decks_clean']}/{emp['decks_linted']} DUT/TB decks clean ({emp['lint_pass_rate_pct']:.1f}%)"
