@@ -1,0 +1,64 @@
+{
+  "doc_title": "[Analog Agent] tier3_shunt_feedback_tia (65 nm CMOS GP) \u2014 Circuit Report",
+  "circuit": "tier3_shunt_feedback_tia",
+  "circuit_type": "shunt_feedback_tia",
+  "pdk_label": "65 nm CMOS GP",
+  "readme_md": "README.md",
+  "html_report": "circuit_report.html",
+  "tab1_md": "tab1_summary.md",
+  "tab2_md": "tab2_iterations.md",
+  "tab1_url_batch": "tab1_url_batch.json",
+  "tab2_url_batch": "tab2_url_batch.json",
+  "figures": [
+    {
+      "id": "topology_diagram",
+      "title": "Modular Circuit Architecture & Signal Flow",
+      "file": "figures/topology_diagram.png"
+    },
+    {
+      "id": "sch_top",
+      "title": "Virtuoso Top-Level Hierarchical Schematic (vb_mod_tia_top)",
+      "file": "figures/vb_mod_tia_top.png"
+    },
+    {
+      "id": "mod_i_core_amp",
+      "title": "Module I_CORE_AMP Virtuoso Schematic \u2014 Stage 1: Inverting CMOS Push-Pull Core (vb_mod_tia_core_amp)",
+      "file": "figures/vb_mod_tia_core_amp.png"
+    },
+    {
+      "id": "mod_i_fb_peak",
+      "title": "Module I_FB_PEAK Virtuoso Schematic \u2014 Shunt Feedback & Inductive Peaking Network (vb_mod_tia_fb_peak)",
+      "file": "figures/vb_mod_tia_fb_peak.png"
+    },
+    {
+      "id": "mod_i_out_buf",
+      "title": "Module I_OUT_BUF Virtuoso Schematic \u2014 Stage 2: Source-Follower Output Buffer (vb_mod_tia_out_buf)",
+      "file": "figures/vb_mod_tia_out_buf.png"
+    },
+    {
+      "id": "adel_viva",
+      "title": "Cadence Virtuoso ADE L / ViVA Result Graph",
+      "file": "figures/vb_adel_viva_tia_bode.png"
+    },
+    {
+      "id": "bode_response",
+      "title": "Multi-Corner PVT Spectre AC Bode Overlay (tt / 27C (+aps), ss / 85C, ff / -40C)",
+      "file": "figures/bode_response.png"
+    },
+    {
+      "id": "op_headroom",
+      "title": "MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+      "file": "figures/op_headroom.png"
+    },
+    {
+      "id": "svs_convergence",
+      "title": "Optimization SVS Convergence & Spec Compliance Margins",
+      "file": "figures/svs_convergence.png"
+    },
+    {
+      "id": "param_trajectory",
+      "title": "Design Parameter Evolution Across Iterations",
+      "file": "figures/param_trajectory.png"
+    }
+  ]
+}

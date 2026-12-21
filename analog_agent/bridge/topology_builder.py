@@ -191,38 +191,41 @@ class TopologySchematicBuilder:
         *,
         x_left: float,
         x_right: float,
-        y_vdd: float,
-        y_vss: float,
+        y_vdd: float | None,
+        y_vss: float | None,
         vdd_net: str = "VDD",
         vss_net: str = "VSS",
         add_pins: bool = True,
         vdd_x_span: tuple[float, float] | None = None,
         vss_x_span: tuple[float, float] | None = None,
     ) -> None:
-        """Draw continuous top ``VDD`` and bottom ``VSS`` supply rails without floating overhangs."""
-        self.y_vdd = snap_grid(y_vdd)
-        self.y_vss = snap_grid(y_vss)
-        vdd_l, vdd_r = (
-            (snap_grid(vdd_x_span[0]), snap_grid(vdd_x_span[1]))
-            if vdd_x_span is not None
-            else (snap_grid(x_left), snap_grid(x_right))
-        )
-        vss_l, vss_r = (
-            (snap_grid(vss_x_span[0]), snap_grid(vss_x_span[1]))
-            if vss_x_span is not None
-            else (snap_grid(x_left), snap_grid(x_right))
-        )
-        self._cmds.append(
-            f'vbTopoWire(cv {_pts([(vdd_l, self.y_vdd), (vdd_r, self.y_vdd)])} {q(vdd_net)} '
-            f'{_pt(vdd_l + 0.25, self.y_vdd + 0.0625)} "lowerLeft" "R0")'
-        )
-        self._cmds.append(
-            f'vbTopoWire(cv {_pts([(vss_l, self.y_vss), (vss_r, self.y_vss)])} {q(vss_net)} '
-            f'{_pt(vss_l + 0.25, self.y_vss + 0.0625)} "lowerLeft" "R0")'
-        )
-        if add_pins:
-            self.add_pin(vdd_net, "inputOutput", vdd_l, self.y_vdd, connect_to=(vdd_l, self.y_vdd))
-            self.add_pin(vss_net, "inputOutput", vss_l, self.y_vss, connect_to=(vss_l, self.y_vss))
+        """Draw continuous top ``VDD`` and/or bottom ``VSS`` supply rails without floating overhangs."""
+        if y_vdd is not None:
+            self.y_vdd = snap_grid(y_vdd)
+            vdd_l, vdd_r = (
+                (snap_grid(vdd_x_span[0]), snap_grid(vdd_x_span[1]))
+                if vdd_x_span is not None
+                else (snap_grid(x_left), snap_grid(x_right))
+            )
+            self._cmds.append(
+                f'vbTopoWire(cv {_pts([(vdd_l, self.y_vdd), (vdd_r, self.y_vdd)])} {q(vdd_net)} '
+                f'{_pt(vdd_l + 0.25, self.y_vdd + 0.0625)} "lowerLeft" "R0")'
+            )
+            if add_pins:
+                self.add_pin(vdd_net, "inputOutput", vdd_l, self.y_vdd, connect_to=(vdd_l, self.y_vdd))
+        if y_vss is not None:
+            self.y_vss = snap_grid(y_vss)
+            vss_l, vss_r = (
+                (snap_grid(vss_x_span[0]), snap_grid(vss_x_span[1]))
+                if vss_x_span is not None
+                else (snap_grid(x_left), snap_grid(x_right))
+            )
+            self._cmds.append(
+                f'vbTopoWire(cv {_pts([(vss_l, self.y_vss), (vss_r, self.y_vss)])} {q(vss_net)} '
+                f'{_pt(vss_l + 0.25, self.y_vss + 0.0625)} "lowerLeft" "R0")'
+            )
+            if add_pins:
+                self.add_pin(vss_net, "inputOutput", vss_l, self.y_vss, connect_to=(vss_l, self.y_vss))
 
     def add_pin(
         self,

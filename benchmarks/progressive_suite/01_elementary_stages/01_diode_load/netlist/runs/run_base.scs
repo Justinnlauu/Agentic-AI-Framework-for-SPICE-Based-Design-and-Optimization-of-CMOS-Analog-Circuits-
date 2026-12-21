@@ -1,0 +1,10 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 v_in_cm=0.45 c_load=250f temp_c=27 w_in=12u l_in=120n w_ld=1u l_ld=800n
+
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/diode_load.scs"
+include "../tb/tb_diode_load.scs"

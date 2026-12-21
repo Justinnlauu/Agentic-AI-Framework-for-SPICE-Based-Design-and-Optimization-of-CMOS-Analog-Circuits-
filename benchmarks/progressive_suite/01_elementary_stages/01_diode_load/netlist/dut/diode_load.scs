@@ -1,0 +1,6 @@
+// Progressive Suite 01: Diode-Loaded Common-Source Amplifier
+subckt diode_load (vin vout vdd vss)
+parameters w_in=16u l_in=150n w_ld=2u l_ld=400n
+    MN_IN (vout vin vss vss) nch w=w_in l=l_in nf=4 m=1
+    MP_DIODE (vout vout vdd vdd) pch w=w_ld l=l_ld nf=2 m=1
+ends diode_load

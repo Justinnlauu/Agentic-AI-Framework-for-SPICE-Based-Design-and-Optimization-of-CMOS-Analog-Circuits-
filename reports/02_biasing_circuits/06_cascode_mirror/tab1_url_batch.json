@@ -1,0 +1,391 @@
+[
+  {
+    "op": "heading",
+    "text": "suite_06_cascode_mirror \u2014 Circuit Summary & Verification Report",
+    "level": "1"
+  },
+  {
+    "op": "append",
+    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: current_mirror_cascode (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-21 11:38 UTC"
+  },
+  {
+    "op": "heading",
+    "text": "1. Executive Verification & Figure-of-Merit Scorecard",
+    "level": "2"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Key Performance Indicator",
+        "Value"
+      ],
+      [
+        "Nominal Spec Signoff",
+        "CONVERGED (ALL HARD SPECS PASSED)"
+      ],
+      [
+        "Evaluations to Best Design",
+        "Iteration #7 / 6 total evaluations"
+      ],
+      [
+        "SVS Convergence (Init -> Best)",
+        "2.1898 -> 0.0000"
+      ],
+      [
+        "Worst-Case Saturation Margin (Vds - Vdsat)",
+        "70.7 mV"
+      ],
+      [
+        "Total Active Gate Area (W*L)",
+        "10.08 um^2"
+      ],
+      [
+        "Multi-Corner PVT Verification",
+        "Not run"
+      ],
+      [
+        "Post-Signoff +/-5% Width Sensitivity Retention",
+        "100%"
+      ],
+      [
+        "Output Impedance / Power",
+        "22593.4 kOhm/mW"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "2. Modular Circuit Architecture & Per-Module Schematic Breakdown",
+    "level": "2"
+  },
+  {
+    "op": "append",
+    "text": "Architecture: suite_06_cascode_mirror (current_mirror_cascode)"
+  },
+  {
+    "op": "append",
+    "text": "Modularity Gate: Recommended modular hierarchy for multi-stage topology 'current_mirror_cascode'."
+  },
+  {
+    "op": "heading",
+    "text": "Figure 1: Modular Circuit Architecture & Signal Flow",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "suite_06_cascode_mirror (current_mirror_cascode) decomposed into 1 functional block(s)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/06_cascode_mirror/figures/topology_diagram.png",
+    "image_width": 460
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Module Instance",
+        "Functional Block",
+        "Role",
+        "Devices",
+        "Interface (In -> Out)",
+        "Active Devices / Bias Current"
+      ],
+      [
+        "I_CORE",
+        "Core Stage (current_mirror_cascode)",
+        "input_stage",
+        "M_REF, M_OUT, M_CAS_REF, M_CAS_OUT",
+        "VIN / IREF -> VOUT / IOUT",
+        "4 MOS (max Id = 50.2 uA)"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "2.1 Module I_CORE \u2014 Core Stage (current_mirror_cascode)",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Role & Function: input_stage \u2014 Single-stage CMOS current_mirror_cascode core (4 active devices).",
+      "Port Interface: Inputs: VIN / IREF | Outputs: VOUT / IOUT | Supplies: VDD, VSS",
+      "Devices: M_REF, M_OUT, M_CAS_REF, M_CAS_OUT",
+      "Stage Operating Summary: 4 active MOSFETs | Min Vds-Vdsat = 70.7 mV | Avg gm/Id = 16.0 1/V"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Figure 2: Module I_CORE Virtuoso Schematic \u2014 Core Stage (current_mirror_cascode) (c06_cascode_mirror)",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Live Cadence Virtuoso schematic of `c06_cascode_mirror` (M_REF, M_OUT, M_CAS_REF, M_CAS_OUT, 0 schCheck errors)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/06_cascode_mirror/figures/c06_cascode_mirror.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "3. Target vs. Achieved Specifications & Multi-Corner Signoff",
+    "level": "2"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Metric",
+        "Target",
+        "Achieved",
+        "Abs. Margin",
+        "Margin (%)",
+        "Status"
+      ],
+      [
+        "ratio_error_pct",
+        "<= 1.5 %",
+        "0.3708 %",
+        "1.129 %",
+        "+75.3%",
+        "PASS"
+      ],
+      [
+        "r_out_dc_ohm",
+        ">= 1.00 MOhm",
+        "2.72 MOhm",
+        "1.72 MOhm",
+        "+171.6%",
+        "PASS"
+      ],
+      [
+        "v_out_min_v",
+        "<= 0.55 V",
+        "169.8 mV",
+        "0.3802 V",
+        "+69.1%",
+        "PASS"
+      ],
+      [
+        "min_sat_margin_v",
+        ">= 45.0 mV",
+        "70.7 mV",
+        "25.7 mV",
+        "+57.1%",
+        "PASS"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "4. Cadence ADE L / ViVA Result Graphs & Simulated Waveforms",
+    "level": "2"
+  },
+  {
+    "op": "append",
+    "text": "Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViVA XL and live Spectre PSF data (including multi-corner PVT overlays where simulated)."
+  },
+  {
+    "op": "heading",
+    "text": "Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Authentic waveform graph exported directly from Cadence Virtuoso ADE L / ViVA XL (vb_adel_viva_06_cascode_mirror.png)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/06_cascode_mirror/figures/vb_adel_viva_06_cascode_mirror.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "Figure 4: Spectre AC Bode Magnitude & Phase Response",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Measured directly from live Spectre PSF ASCII AC simulation data with specification target lines."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/06_cascode_mirror/figures/bode_response.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "Figure 5: Spectre DC Sweep Characteristic",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Measured directly from winning iteration PSF ASCII DC sweep simulation data."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/06_cascode_mirror/figures/dc_sweep.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "5. Transistor Operating Points, Headroom & Manufacturability",
+    "level": "2"
+  },
+  {
+    "op": "append",
+    "text": "Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Referred Thermal Noise: N/A nV/sqrt(Hz)"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Device",
+        "Module",
+        "Region",
+        "Id",
+        "gm",
+        "gm/Id",
+        "gm*ro",
+        "Vds - Vdsat",
+        "Status"
+      ],
+      [
+        "M_REF",
+        "I_CORE",
+        "saturation",
+        "50.0 uA",
+        "748.0 uS",
+        "15.0 1/V",
+        "34.8",
+        "123.0 mV",
+        "SAT OK"
+      ],
+      [
+        "M_OUT",
+        "I_CORE",
+        "saturation",
+        "50.2 uA",
+        "750.8 uS",
+        "15.0 1/V",
+        "36.0",
+        "132.1 mV",
+        "SAT OK"
+      ],
+      [
+        "M_CAS_REF",
+        "I_CORE",
+        "saturation",
+        "50.0 uA",
+        "839.3 uS",
+        "16.8 1/V",
+        "22.4",
+        "70.7 mV",
+        "SAT OK"
+      ],
+      [
+        "M_CAS_OUT",
+        "I_CORE",
+        "subthreshold",
+        "50.2 uA",
+        "869.3 uS",
+        "17.3 1/V",
+        "48.8",
+        "476.2 mV",
+        "SAT OK"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "Figure 6: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Device-by-device saturation margin vs. spec threshold alongside inversion regime (gm/Id) and intrinsic gain (gm*ro)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/06_cascode_mirror/figures/op_headroom.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "6. Winning Device Sizing, Bound Audit & Next Engineering Actions",
+    "level": "2"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Parameter",
+        "Initial",
+        "Winning Final",
+        "Change (%)",
+        "Bounds",
+        "Bound Status"
+      ],
+      [
+        "w_unit",
+        "2u",
+        "2.1u",
+        "+5.0%",
+        "[500n, 10u]",
+        "INTERIOR"
+      ],
+      [
+        "l_mir",
+        "350n",
+        "350n",
+        "+0.0%",
+        "[120n, 1.5u]",
+        "INTERIOR"
+      ],
+      [
+        "l_cas",
+        "250n",
+        "250n",
+        "+0.0%",
+        "[100n, 1u]",
+        "INTERIOR"
+      ],
+      [
+        "v_cas",
+        "780m",
+        "630m",
+        "-19.2%",
+        "[550m, 1.05]",
+        "INTERIOR"
+      ],
+      [
+        "nf_out",
+        "4",
+        "4",
+        "+0.0%",
+        "[2, 8]",
+        "INTERIOR"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "Recommended Engineering Next Actions",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "All nominal hard specifications pass with comfortable margin \u2014 proceed to PVT corner sweep, Virtuoso layout/PEX, and Monte Carlo mismatch signoff."
+    ]
+  }
+]

@@ -1,30 +1,197 @@
-"""Live Cadence Virtuoso schematic-hierarchy & ADE L / ViVA waveform graph capture helpers.
+"""Live Cadence Virtuoso workspace organization, pure-canvas schematic capture & ADE L / ViVA waveform export.
 
-Provides two production-ready visual verification primitives for per-circuit
-reporting (``analog-gdocs-report`` & ``analog-hierarchical-modular``):
+Provides production visual-verification & Cadence host organization primitives:
 
-1. ``capture_hierarchy_schematics`` — captures a clean PNG screenshot of the
-   top-level hierarchical schematic AND every leaf functional module cell
-   (plus optional ``symbol`` views) so every module in a complex circuit is
-   documented visually.
-2. ``capture_adel_viva_graph`` — uploads a Spectre PSF ``run.raw`` directory to
-   the EDA host (or uses an existing remote raw path), renders the waveform in
-   real Cadence Virtuoso **ADE L / ViVA XL** (``openResults`` + ``awvCreatePlotWindow``
-   + ``awvPlotWaveform`` + ``saveGraphImage``), pulls the resulting high-res PNG
-   locally, and closes the ViVA window cleanly.
+1. ``setup_cadence_suite_workspace`` — creates a cleanly organized host filesystem
+   hierarchy (``<host_root>/<category>/<circuit>/{netlist,sim,adel_viva,shots}``)
+   AND a dedicated Virtuoso OA library with native Library Manager categories
+   (``01_Elementary_Stages``, ``02_Biasing_Circuits``, ``03_Amplifier_Topologies``,
+   ``04_Final_Benchmark``).
+2. ``export_clean_schematic_png`` — uses Cadence Virtuoso's native ``hiExportImage``
+   (``?exportRegion 'entireDesign``) to export pure-canvas, full-color schematic PNGs
+   with zero OS chrome, Property Editor sidebars, or hostname leakage.
+3. ``capture_hierarchy_schematics`` — captures the top-level hierarchical schematic
+   AND every leaf functional module cell cleanly.
+4. ``capture_adel_viva_graph`` — uploads a Spectre PSF ``run.raw`` directory into
+   a clean remote staging path and exports authentic **Cadence Virtuoso ADE L / ViVA XL**
+   waveform result screenshots (AC Bode, DC IV sweep, Temperature sweep, or Line regulation).
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
+import shutil
+import tempfile
+import time
+import uuid
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from analog_agent.bridge.modular_builder import HierarchicalCircuitPlan
 
 
+def _safe_download_file(client: Any, remote_path: str, local_path: Path, *, min_bytes: int = 1500) -> Path:
+    """Download *remote_path* via a short temp staging file (avoids Windows MAX_PATH `.vbtmp` overflow)."""
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dst = Path(tempfile.gettempdir()) / f"vb_dl_{uuid.uuid4().hex[:8]}{local_path.suffix or '.bin'}"
+    last_err: Any = None
+    try:
+        for _ in range(3):
+            res = client.download_file(remote_path, tmp_dst)
+            if tmp_dst.is_file() and tmp_dst.stat().st_size >= min_bytes:
+                shutil.copy2(tmp_dst, local_path)
+                return local_path
+            last_err = getattr(res, "errors", None) or getattr(res, "status", None)
+            time.sleep(0.35)
+    finally:
+        tmp_dst.unlink(missing_ok=True)
+    raise RuntimeError(f"Failed downloading {remote_path} -> {local_path}: {last_err}")
+
+
 def _skill_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def setup_cadence_suite_workspace(
+    client: Any,
+    *,
+    lib_name: str = "analog_suite_10",
+    tech_lib: str | None = None,
+    host_root: str = "~/proj/analog_agent_suite",
+    categories: Mapping[str, Sequence[str]] | None = None,
+) -> dict[str, Any]:
+    """Create a neatly structured Cadence host folder tree and Virtuoso OA library + categories."""
+    cat_map = dict(categories or {
+        "01_Elementary_Stages": ("01_diode_load", "02_common_source", "03_source_follower", "04_common_gate"),
+        "02_Biasing_Circuits": ("05_current_mirror", "06_cascode_mirror", "07_beta_multiplier"),
+        "03_Amplifier_Topologies": ("08_diff_pair", "09_telescopic_cascode", "10_folded_cascode"),
+        "04_Final_Benchmark": ("11_subthreshold_2t_ref",),
+    })
+
+    # 1. Create tidy directory tree on Cadence Linux host
+    mkdir_cmds: list[str] = [f"mkdir -p {host_root}"]
+    for cat, circuits in cat_map.items():
+        cat_dir = cat.lower()
+        for cname in circuits:
+            for sub in ("netlist", "sim", "adel_viva", "shots"):
+                mkdir_cmds.append(f"mkdir -p {host_root}/{cat_dir}/{cname}/{sub}")
+    client.execute_skill(f'system("{_skill_escape(" && ".join(mkdir_cmds))}")', timeout=30)
+
+    # 2. Ensure dedicated Virtuoso OA library exists and is attached to tech_lib
+    lib_esc = _skill_escape(lib_name)
+    lib_path_esc = _skill_escape(f"{host_root}/{lib_name}")
+    tech_clause = (
+        f'when(ddGetObj("{_skill_escape(tech_lib)}") techBindTechFile(libId "{_skill_escape(tech_lib)}" "tech.db" t))'
+        if tech_lib
+        else "nil"
+    )
+    lib_skill = f'''
+let((libId)
+  libId = ddGetObj("{lib_esc}")
+  unless(libId
+    libId = ddCreateLib("{lib_esc}" "{lib_path_esc}")
+    {tech_clause}
+  )
+  not(null(libId))
+)
+'''.strip()
+    res = client.execute_skill(lib_skill, timeout=30)
+    return {
+        "ok": not bool(getattr(res, "errors", None)),
+        "lib_name": lib_name,
+        "host_root": host_root,
+        "categories": list(cat_map.keys()),
+        "output": getattr(res, "output", None),
+        "errors": list(getattr(res, "errors", []) or []),
+    }
+
+
+def register_cells_in_virtuoso_category(
+    client: Any,
+    lib_name: str,
+    category_name: str,
+    cell_names: Sequence[str],
+) -> dict[str, Any]:
+    """Assign cells cleanly into a Virtuoso Library Manager Category (`.Cat`) for tidy browsing."""
+    lib_esc = _skill_escape(lib_name)
+    cat_esc = _skill_escape(category_name)
+    adds = "\n  ".join(
+        f'when(ddGetObj("{lib_esc}" "{_skill_escape(cn)}") ddCatAddItem(catId "{_skill_escape(cn)}" "cell"))'
+        for cn in cell_names
+    )
+    skill = f'''
+let((libId catId)
+  libId = ddGetObj("{lib_esc}")
+  when(libId
+    catId = ddCatOpen(libId "{cat_esc}" "a")
+    when(catId
+      {adds}
+      ddCatSave(catId)
+      ddCatClose(catId)
+      t
+    )
+  )
+)
+'''.strip()
+    res = client.execute_skill(skill, timeout=30)
+    return {
+        "ok": not bool(getattr(res, "errors", None)),
+        "category": category_name,
+        "cells": list(cell_names),
+        "errors": list(getattr(res, "errors", []) or []),
+    }
+
+
+def export_clean_schematic_png(
+    client: Any,
+    library: str,
+    cell: str,
+    output_png: str | Path,
+    *,
+    view: str = "schematic",
+    width: int = 1200,
+    height: int = 760,
+    bg_type: str = "black",
+    remote_tmp_dir: str = "/tmp/analog_suite_shots",
+    timeout: int = 90,
+) -> Path:
+    """Export a pure-canvas, zero-chrome Virtuoso schematic/symbol PNG via ``hiExportImage``."""
+    out = Path(output_png)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    opened = client.open_window(library, cell, view=view, timeout=timeout)
+    match = re.search(r"window:(\d+)", str(getattr(opened, "output", "")))
+    if match is None:
+        raise RuntimeError(f"Cannot resolve editor window for {library}/{cell}: {getattr(opened, 'output', None)!r}")
+    wnum = int(match.group(1))
+
+    remote_png = f"{remote_tmp_dir}/{cell}_{view}.png"
+    client.execute_skill(f'system("mkdir -p {_skill_escape(remote_tmp_dir)}")', timeout=20)
+    bg_sym = "'white" if bg_type.lower() == "white" else "'black"
+    skill = f'''
+let((win ok)
+  foreach(w hiGetWindowList() when(w~>windowNum == {wnum} win = w))
+  unless(win error("editor window not found"))
+  hiZoomIn(win win~>cellView~>bBox)
+  hiZoomRelativeScale(win 0.85)
+  ok = hiExportImage(
+    ?fileName "{_skill_escape(remote_png)}"
+    ?window win
+    ?exportRegion 'entireDesign
+    ?bgType {bg_sym}
+    ?colorType 'fullColor
+    ?width {int(width)}
+    ?height {int(height)}
+  )
+  hiCloseWindow(win)
+  list(ok isFile("{_skill_escape(remote_png)}") fileLength("{_skill_escape(remote_png)}"))
+)
+'''.strip()
+    res = client.execute_skill(skill, timeout=timeout)
+    if getattr(res, "errors", None):
+        raise RuntimeError(f"hiExportImage failed for {library}/{cell}: {res.errors}")
+    return _safe_download_file(client, remote_png, out, min_bytes=1500)
 
 
 def _build_viva_plot_skill(
@@ -52,8 +219,9 @@ def _build_viva_plot_skill(
 
     sig_clean = signal.lstrip("/")
     sig_slash = "/" + sig_clean
-    if analysis.lower() in ("ac", "ac_zout", "stb"):
-        res_sym = "'ac_zout" if analysis.lower() == "ac_zout" else "'ac"
+    ana = analysis.lower()
+    if ana in ("ac", "ac_zout", "stb"):
+        res_sym = "'ac_zout" if ana == "ac_zout" else "'ac"
         if ref_signal:
             ref_clean = ref_signal.lstrip("/")
             ref_slash = "/" + ref_clean
@@ -84,7 +252,6 @@ let((res wf mag ph win ok)
   awvPlotWaveform(win list(mag ph) ?expr list("{mag_esc}" "{ph_esc}") ?stripNumber list(1 2))
   awvLogXAxis(win t)
   awvSetXAxisLabel(win "{x_esc}")
-  awvSetCurrentSubwindow(win 1)
   when(isCallable(quote(awvSetSubwindowTitle)) awvSetSubwindowTitle(win "{title_esc}"))
   ok = saveGraphImage(?window win ?fileName "{png_esc}" ?exactCopy t ?quality 100 ?width {int(width)} ?height {int(height)})
   awvCloseWindow(win)
@@ -92,14 +259,21 @@ let((res wf mag ph win ok)
 )
 '''.strip()
 
-    # DC sweep (current mirror I_out vs V_out, or bandgap V_ref vs Temp)
-    res_sym = "'dcSweep" if analysis.lower() == "dcsweep" else "'dc"
+    # DC sweep (current mirror I_out vs V_out, Beta-multiplier line sweep, or Subthreshold 2T Temp sweep)
+    res_str_map = {
+        "dcsweep": '"dcSweep-dc"',
+        "dctemp": '"dcTemp-dc"',
+        "dcline": '"dcLine-dc"',
+        "dc": "'dc",
+    }
+    res_target = res_str_map.get(ana, '"dcSweep-dc"')
     return f'''
 let((res wf win ok)
   res = openResults("{raw_esc}")
-  or(selectResult({res_sym}) selectResult('dc) selectResult('dcTemp))
-  wf = or(getData("{sig_clean}") getData("{sig_slash}") i("{sig_slash}") v("{sig_slash}") v("{sig_clean}"))
+  or(selectResult({res_target}) selectResult("dcSweep-dc") selectResult("dcTemp-dc") selectResult("dcLine-dc") selectResult('dc))
+  wf = or(getData("{sig_clean}" ?result {res_target}) getData("{sig_slash}" ?result {res_target}) getData("{sig_clean}") getData("{sig_slash}") i("{sig_slash}") v("{sig_slash}") v("{sig_clean}"))
   unless(wf error("ViVA DC sweep signal not found: {sig_clean}"))
+  when({"t" if invert_mag else "nil"} wf = abs(wf))
   win = awvCreatePlotWindow()
   awvSetCurrentWindow(win)
   awvPlotWaveform(win list(wf) ?expr list("{mag_esc}"))
@@ -119,22 +293,24 @@ def capture_hierarchy_schematics(
     output_dir: str | Path,
     *,
     include_symbols: bool = False,
+    pure_canvas: bool = True,
     margin: float = 0.78,
 ) -> list[dict[str, str]]:
-    """Capture live Virtuoso PNG screenshots of the top cell AND every leaf module cell.
-
-    Returns an ordered list of figure metadata dicts:
-    ``[{"module_inst": ..., "cell": ..., "view": ..., "title": ..., "caption": ..., "path": ...}, ...]``
-    """
+    """Capture live Virtuoso PNG screenshots of the top cell AND every leaf module cell."""
     from virtuoso_bridge.virtuoso.schematic.manifest import capture_schematic_cell
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     captured: list[dict[str, str]] = []
 
-    # 1. Top-level hierarchical schematic first
+    def _cap(cell: str, dst: Path, view: str = "schematic") -> None:
+        if pure_canvas:
+            export_clean_schematic_png(client, library, cell, dst, view=view)
+        else:
+            capture_schematic_cell(client, library, cell, dst, view=view, margin=margin)
+
     top_png = out_dir / f"{plan.top_cell}.png"
-    capture_schematic_cell(client, library, plan.top_cell, top_png, view="schematic", margin=margin)
+    _cap(plan.top_cell, top_png, view="schematic")
     captured.append({
         "module_inst": "TOP",
         "cell": plan.top_cell,
@@ -144,10 +320,9 @@ def capture_hierarchy_schematics(
         "path": str(top_png.resolve()),
     })
 
-    # 2. Every leaf module schematic (and optional symbol view)
     for blk in plan.blocks:
         leaf_png = out_dir / f"{blk.cell_name}.png"
-        capture_schematic_cell(client, library, blk.cell_name, leaf_png, view="schematic", margin=margin)
+        _cap(blk.cell_name, leaf_png, view="schematic")
         captured.append({
             "module_inst": blk.inst_name,
             "cell": blk.cell_name,
@@ -158,13 +333,13 @@ def capture_hierarchy_schematics(
         })
         if include_symbols:
             sym_png = out_dir / f"{blk.cell_name}_symbol.png"
-            capture_schematic_cell(client, library, blk.cell_name, sym_png, view="symbol", margin=margin)
+            _cap(blk.cell_name, sym_png, view="symbol")
             captured.append({
                 "module_inst": blk.inst_name,
                 "cell": blk.cell_name,
                 "view": "symbol",
                 "title": f"Module {blk.inst_name} Symbol ({blk.cell_name})",
-                "caption": f"Auto-generated Virtuoso box symbol for `{blk.inst_name}` (Inputs: {', '.join(blk.inputs) or '—'}; Outputs: {', '.join(blk.outputs) or '—'}).",
+                "caption": f"Auto-generated Virtuoso box symbol for `{blk.inst_name}`.",
                 "path": str(sym_png.resolve()),
             })
 
@@ -186,7 +361,7 @@ def capture_adel_viva_graph(
     width: int = 1200,
     height: int = 760,
     invert_mag: bool = False,
-    remote_tmp_root: str = "/tmp/vb_adel_viva",
+    remote_tmp_root: str = "/tmp/analog_suite_viva",
     timeout: int = 90,
 ) -> Path:
     """Upload a local Spectre PSF ``run.raw`` directory and export a real Cadence ADE L / ViVA PNG."""
@@ -194,13 +369,11 @@ def capture_adel_viva_graph(
     if not raw_dir.is_dir():
         raise FileNotFoundError(f"PSF raw directory not found: {raw_dir}")
 
-    # Deterministic per-run remote staging path
     digest = hashlib.sha1(str(raw_dir.resolve()).encode("utf-8")).hexdigest()[:10]
-    remote_job = f"{remote_tmp_root}_{digest}"
+    remote_job = f"{remote_tmp_root}/{digest}"
     remote_raw = f"{remote_job}/run.raw"
     remote_png = f"{remote_job}/adel_viva_plot.png"
 
-    # Stage PSF files to the remote EDA host via SFTP/SSH
     client.execute_skill(f'system("mkdir -p {remote_raw}")', timeout=30)
     uploaded = 0
     for f in sorted(raw_dir.iterdir()):
@@ -229,8 +402,4 @@ def capture_adel_viva_graph(
         raise RuntimeError(f"ADE L / ViVA plot failed: {res.errors}")
 
     out_path = Path(output_png)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    client.download_file(remote_png, out_path)
-    if not out_path.is_file() or out_path.stat().st_size < 2000:
-        raise RuntimeError(f"ADE L / ViVA PNG download empty or missing: {out_path} (skill out={getattr(res, 'output', None)!r})")
-    return out_path
+    return _safe_download_file(client, remote_png, out_path, min_bytes=2000)

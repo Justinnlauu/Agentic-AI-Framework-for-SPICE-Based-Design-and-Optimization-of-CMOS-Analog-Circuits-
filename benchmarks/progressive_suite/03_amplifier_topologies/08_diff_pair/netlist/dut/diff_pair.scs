@@ -1,0 +1,10 @@
+// Curated DUT subcircuit: 5-transistor CMOS differential pair with active mirror load (Tier 1 benchmark)
+// MOS terminal order: D G S B (drain gate source bulk/body)
+subckt diff_pair (vinp vinn vout vbn vdd vss)
+parameters w_in=10u l_in=180n w_load=8u l_load=250n w_tail=12u l_tail=250n
+    MN_INP (n_mir vinp n_tail vss) nch w=w_in l=l_in nf=4 m=1
+    MN_INN (vout vinn n_tail vss) nch w=w_in l=l_in nf=4 m=1
+    MP_LD1 (n_mir n_mir vdd vdd) pch w=w_load l=l_load nf=4 m=1
+    MP_LD2 (vout n_mir vdd vdd) pch w=w_load l=l_load nf=4 m=1
+    MN_TAIL (n_tail vbn vss vss) nch w=w_tail l=l_tail nf=4 m=1
+ends diff_pair

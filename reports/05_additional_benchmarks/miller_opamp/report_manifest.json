@@ -1,0 +1,64 @@
+{
+  "doc_title": "[Analog Agent] tier2_miller_opamp (65 nm CMOS GP) \u2014 Circuit Report",
+  "circuit": "tier2_miller_opamp",
+  "circuit_type": "miller_opamp_2stage",
+  "pdk_label": "65 nm CMOS GP",
+  "readme_md": "README.md",
+  "html_report": "circuit_report.html",
+  "tab1_md": "tab1_summary.md",
+  "tab2_md": "tab2_iterations.md",
+  "tab1_url_batch": "tab1_url_batch.json",
+  "tab2_url_batch": "tab2_url_batch.json",
+  "figures": [
+    {
+      "id": "topology_diagram",
+      "title": "Modular Circuit Architecture & Signal Flow",
+      "file": "figures/topology_diagram.png"
+    },
+    {
+      "id": "sch_top",
+      "title": "Virtuoso Top-Level Hierarchical Schematic (vb_mod_miller_top)",
+      "file": "figures/vb_mod_miller_top.png"
+    },
+    {
+      "id": "mod_i_diff_in",
+      "title": "Module I_DIFF_IN Virtuoso Schematic \u2014 Stage 1: Differential Input & Active Mirror (vb_mod_miller_diff_in)",
+      "file": "figures/vb_mod_miller_diff_in.png"
+    },
+    {
+      "id": "mod_i_comp",
+      "title": "Module I_COMP Virtuoso Schematic \u2014 Miller RC Compensation Network (vb_mod_miller_comp)",
+      "file": "figures/vb_mod_miller_comp.png"
+    },
+    {
+      "id": "mod_i_cs_out",
+      "title": "Module I_CS_OUT Virtuoso Schematic \u2014 Stage 2: Class-A CS Output Stage (vb_mod_miller_cs_out)",
+      "file": "figures/vb_mod_miller_cs_out.png"
+    },
+    {
+      "id": "adel_viva",
+      "title": "Cadence Virtuoso ADE L / ViVA Result Graph",
+      "file": "figures/vb_adel_viva_miller_bode.png"
+    },
+    {
+      "id": "bode_response",
+      "title": "Multi-Corner PVT Spectre AC Bode Overlay (tt / 27C (+aps), ss / 85C, ff / -40C)",
+      "file": "figures/bode_response.png"
+    },
+    {
+      "id": "op_headroom",
+      "title": "MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+      "file": "figures/op_headroom.png"
+    },
+    {
+      "id": "svs_convergence",
+      "title": "Optimization SVS Convergence & Spec Compliance Margins",
+      "file": "figures/svs_convergence.png"
+    },
+    {
+      "id": "param_trajectory",
+      "title": "Design Parameter Evolution Across Iterations",
+      "file": "figures/param_trajectory.png"
+    }
+  ]
+}

@@ -1,0 +1,124 @@
+project_name: suite_11_subthreshold_2t_ref
+circuit_type: subthreshold_2t_ref
+tier: tier3
+tunable_dim_d: 4
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 1.0e-07
+target_ratio: 1.0
+v_out_nom_v: 0.3
+temp_c: 27.0
+dut_netlist: netlist/dut/subthreshold_2t_ref.scs
+tb_netlists:
+- netlist/tb/tb_subthreshold_2t_ref.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  temp_c: 27.0
+device_roles:
+- inst: M_TOP
+  expected_region: saturation
+  min_sat_margin_v: 0.1
+  role_note: Zero-Vgs native NMOS current generator (weak inversion)
+- inst: M_BOT
+  expected_region: saturation
+  min_sat_margin_v: 0.1
+  role_note: Diode-connected HVT NMOS voltage clamp (weak inversion)
+metric_extractors:
+- name: v_ref_v
+  kind: dc_scalar
+  signal: vref
+- name: temp_tc_ppm
+  kind: dc_temp_tc_ppm
+  signal: vref
+  options:
+    t_nom_c: 27.0
+- name: line_reg_mv_v
+  kind: dc_line_reg_mv_v
+  signal: vref
+  options:
+    sweep_var: vdd_val
+- name: p_dc_w
+  kind: dc_power_w
+  signal: V_VDD:p
+- name: fom_tc_ppm
+  kind: expr
+  options:
+    formula: temp_tc_ppm
+parameters:
+- name: w_top
+  min_val: 4.0e-07
+  max_val: 4.0e-05
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_TOP:w
+- name: l_top
+  min_val: 5.0e-07
+  max_val: 1.0e-05
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_TOP:l
+- name: w_bot
+  min_val: 4.0e-07
+  max_val: 8.0e-05
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_BOT:w
+- name: l_bot
+  min_val: 5.0e-07
+  max_val: 1.0e-05
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_BOT:l
+constraints:
+- metric: v_ref_v
+  op: '>='
+  target: 0.2
+  weight: 2.0
+  hard: true
+  unit: V
+  category: other
+- metric: temp_tc_ppm
+  op: <=
+  target: 60.0
+  weight: 3.0
+  hard: true
+  unit: ppm/C
+  category: other
+- metric: line_reg_mv_v
+  op: <=
+  target: 15.0
+  weight: 2.0
+  hard: true
+  unit: mV/V
+  category: other
+- metric: p_dc_w
+  op: <=
+  target: 5.0e-06
+  weight: 1.5
+  hard: true
+  unit: W
+  category: power_ceiling
+- metric: min_sat_margin_v
+  op: '>='
+  target: 0.1
+  weight: 2.0
+  hard: true
+  unit: V
+  category: min_sat_margin
+objective_metric: fom_tc_ppm
+objective_sense: min
+initial_params:
+  w_top: 2.0e-06
+  l_top: 4.0e-06
+  w_bot: 2.0e-05
+  l_bot: 1.0e-06

@@ -1,0 +1,145 @@
+project_name: suite_07_beta_multiplier
+circuit_type: beta_multiplier
+tier: tier2
+tunable_dim_d: 5
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 2.0e-05
+target_ratio: 1.0
+v_out_nom_v: 0.5
+temp_c: 27.0
+dut_netlist: netlist/dut/beta_multiplier.scs
+tb_netlists:
+- netlist/tb/tb_beta_multiplier.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  temp_c: 27.0
+device_roles:
+- inst: MN_1
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: Diode-connected NMOS reference
+- inst: MN_2
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: 4x-scaled degenerated NMOS
+- inst: MP_1
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: PMOS current mirror branch 1
+- inst: MP_2
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: PMOS diode mirror branch 2
+- inst: MP_OUT
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: Output reference mirror
+metric_extractors:
+- name: i_ref_a
+  kind: dc_scalar
+  signal: V_SENS:p
+  options:
+    abs: true
+- name: i_ref_err_pct
+  kind: expr
+  options:
+    formula: abs(i_ref_a - 20e-6) / 20e-6 * 100.0
+- name: line_sens_pct_v
+  kind: dc_line_sens_pct_v
+  signal: V_SENS:p
+  options:
+    abs: true
+    sweep_var: vdd_val
+- name: p_dc_w
+  kind: dc_power_w
+  signal: V_VDD:p
+- name: fom_line_sens
+  kind: expr
+  options:
+    formula: line_sens_pct_v
+parameters:
+- name: w_n
+  min_val: 1.0e-06
+  max_val: 4.0e-05
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MN_1:w
+- name: l_n
+  min_val: 2.0e-07
+  max_val: 4.0e-06
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MN_1:l
+  - MN_2:l
+- name: w_p
+  min_val: 2.0e-06
+  max_val: 8.0e-05
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MP_1:w
+  - MP_2:w
+  - MP_OUT:w
+- name: l_p
+  min_val: 2.0e-07
+  max_val: 4.0e-06
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MP_1:l
+  - MP_2:l
+  - MP_OUT:l
+- name: r_bias
+  min_val: 500.0
+  max_val: 50000.0
+  grid: 10.0
+  kind: float
+  unit: Ohm
+  cdf_targets:
+  - R_BIAS:r
+constraints:
+- metric: i_ref_err_pct
+  op: <=
+  target: 10.0
+  weight: 3.0
+  hard: true
+  unit: '%'
+  category: ratio_error
+- metric: line_sens_pct_v
+  op: <=
+  target: 12.0
+  weight: 2.0
+  hard: true
+  unit: '%/V'
+  category: other
+- metric: p_dc_w
+  op: <=
+  target: 0.00015
+  weight: 1.5
+  hard: true
+  unit: W
+  category: power_ceiling
+- metric: min_sat_margin_v
+  op: '>='
+  target: 0.045
+  weight: 3.0
+  hard: true
+  unit: V
+  category: min_sat_margin
+objective_metric: fom_line_sens
+objective_sense: min
+initial_params:
+  w_n: 1.2e-05
+  l_n: 1.8e-06
+  w_p: 2.4e-05
+  l_p: 1.8e-06
+  r_bias: 4500.0

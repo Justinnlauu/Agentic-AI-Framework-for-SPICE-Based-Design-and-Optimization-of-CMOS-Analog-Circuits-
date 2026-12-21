@@ -1,0 +1,272 @@
+project_name: suite_09_telescopic_cascode
+circuit_type: telescopic_cascode_ota
+tier: tier2
+tunable_dim_d: 11
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 0.00025
+target_ratio: 1.0
+v_out_nom_v: 0.6
+v_cas_bias_v: 0.78
+temp_c: 27.0
+compliance_tol_pct: 5.0
+dut_netlist: netlist/dut/telescopic_ota.scs
+tb_netlists:
+- netlist/tb/tb_telescopic_ota.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  vdd_val: 1.2
+  v_in_cm: 0.55
+  c_load: 1.5e-12
+  temp_c: 27.0
+device_roles:
+- inst: MN_INP
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: Positive differential input NMOS
+- inst: MN_INN
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: Negative differential input NMOS
+- inst: MN_CASP
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: Positive-branch NMOS cascode
+- inst: MN_CASN
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: Negative-branch NMOS cascode
+- inst: MP_LD1
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: PMOS load current source 1
+- inst: MP_LD2
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: PMOS load current source 2
+- inst: MP_CAS1
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: PMOS cascode 1
+- inst: MP_CAS2
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: PMOS cascode 2
+- inst: MN_TAIL
+  expected_region: saturation
+  min_sat_margin_v: 0.04
+  role_note: Tail current source NMOS
+metric_extractors:
+- name: gain_db
+  kind: ac_gain_db
+  signal: vout
+- name: bw_3db_hz
+  kind: ac_bw_3db_hz
+  signal: vout
+- name: ugbw_hz
+  kind: ac_ugbw_hz
+  signal: vout
+- name: phase_margin_deg
+  kind: ac_phase_margin_deg
+  signal: vout
+- name: p_dc_w
+  kind: dc_power_w
+  signal: V_VDD:p
+- name: v_out_dc_v
+  kind: dc_scalar
+  signal: vout
+- name: v_swing_v
+  kind: expr
+  options:
+    formula: min(v_out_dc_v, 1.2 - v_out_dc_v) * 2.0
+- name: fom_gbw_per_mw
+  kind: expr
+  options:
+    formula: (ugbw_hz / 1e6) / max(p_dc_w * 1e3, 1e-6)
+custom_analyzer: null
+parameters:
+- name: w_in
+  min_val: 4.0e-07
+  max_val: 0.0001
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MN_INP:w
+  - MN_INN:w
+- name: l_in
+  min_val: 6.0e-08
+  max_val: 2.0e-06
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MN_INP:l
+  - MN_INN:l
+- name: w_ncas
+  min_val: 4.0e-07
+  max_val: 0.0001
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MN_CASP:w
+  - MN_CASN:w
+- name: w_pload
+  min_val: 4.0e-07
+  max_val: 0.0001
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MP_LD1:w
+  - MP_LD2:w
+- name: l_pload
+  min_val: 6.0e-08
+  max_val: 2.0e-06
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MP_LD1:l
+  - MP_LD2:l
+- name: w_pcas
+  min_val: 4.0e-07
+  max_val: 0.0001
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MP_CAS1:w
+  - MP_CAS2:w
+- name: w_tail
+  min_val: 4.0e-07
+  max_val: 0.0001
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - MN_TAIL:w
+- name: v_bn
+  min_val: 0.25
+  max_val: 0.85
+  grid: 0.005
+  kind: float
+  unit: V
+  cdf_targets: []
+- name: v_bncas
+  min_val: 0.45
+  max_val: 1.05
+  grid: 0.005
+  kind: float
+  unit: V
+  cdf_targets: []
+- name: v_bpcas
+  min_val: 0.2
+  max_val: 0.8
+  grid: 0.005
+  kind: float
+  unit: V
+  cdf_targets: []
+- name: v_bp
+  min_val: 0.35
+  max_val: 0.95
+  grid: 0.005
+  kind: float
+  unit: V
+  cdf_targets: []
+constraints:
+- metric: gain_db
+  op: '>='
+  target: 55.0
+  weight: 2.0
+  hard: true
+  unit: dB
+  tolerance: 0.0
+  category: dc_gain
+- metric: ugbw_hz
+  op: '>='
+  target: 80000000.0
+  weight: 1.5
+  hard: true
+  unit: Hz
+  tolerance: 0.0
+  category: ugbw
+- metric: phase_margin_deg
+  op: '>='
+  target: 65.0
+  weight: 2.0
+  hard: true
+  unit: deg
+  tolerance: 0.0
+  category: phase_margin
+- metric: p_dc_w
+  op: <=
+  target: 0.00045
+  weight: 1.5
+  hard: true
+  unit: W
+  tolerance: 0.0
+  category: power_ceiling
+- metric: v_swing_v
+  op: '>='
+  target: 0.35
+  weight: 1.5
+  hard: true
+  unit: V
+  tolerance: 0.0
+  category: output_swing
+- metric: min_sat_margin_v
+  op: '>='
+  target: 0.04
+  weight: 3.0
+  hard: true
+  unit: V
+  tolerance: 0.0
+  category: min_sat_margin
+objective_metric: fom_gbw_per_mw
+objective_sense: max
+fom_definition:
+  name: gbw_per_mw
+  metric: fom_gbw_per_mw
+  sense: max
+  formula: (ugbw_hz / 1e6) / (p_dc_w * 1e3)
+  unit: MHz/mW
+reference_baseline:
+  fom_ref: 350.0
+  area_ref_um2: 30.02
+  params:
+    w_in: 1.6e-05
+    l_in: 1.8e-07
+    w_ncas: 1.6e-05
+    w_pload: 1.4e-05
+    l_pload: 2.5e-07
+    w_pcas: 1.4e-05
+    w_tail: 1.8e-05
+    v_bn: 0.52
+    v_bncas: 0.78
+    v_bpcas: 0.45
+    v_bp: 0.68
+  metrics:
+    gain_db: 60.0
+    ugbw_hz: 105000000.0
+    phase_margin_deg: 72.0
+    p_dc_w: 0.0003
+    v_swing_v: 0.42
+    min_sat_margin_v: 0.06
+    fom_gbw_per_mw: 350.0
+  notes: Hand-calculated 65nm-class telescopic cascode OTA (nominal 27C, CL=1.5pF,
+    Itail~250uA, Area=28.06um^2).
+initial_params:
+  w_in: 1.6e-05
+  l_in: 1.8e-07
+  w_ncas: 1.6e-05
+  w_pload: 1.4e-05
+  l_pload: 2.5e-07
+  w_pcas: 1.4e-05
+  w_tail: 1.8e-05
+  v_bn: 0.52
+  v_bncas: 0.78
+  v_bpcas: 0.45
+  v_bp: 0.68

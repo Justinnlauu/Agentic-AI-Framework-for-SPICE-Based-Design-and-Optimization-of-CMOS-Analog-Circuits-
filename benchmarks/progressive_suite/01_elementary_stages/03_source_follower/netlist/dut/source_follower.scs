@@ -1,0 +1,6 @@
+// Progressive Suite 03: NMOS Source Follower (Common-Drain Buffer)
+subckt source_follower (vin vout vbn vdd vss)
+parameters w_sf=20u l_sf=120n w_bias=14u l_bias=250n
+    MN_SF (vdd vin vout vss) nch w=w_sf l=l_sf nf=6 m=1
+    MN_BIAS (vout vbn vss vss) nch w=w_bias l=l_bias nf=4 m=1
+ends source_follower

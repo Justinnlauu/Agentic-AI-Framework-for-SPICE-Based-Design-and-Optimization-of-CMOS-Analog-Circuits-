@@ -1,0 +1,61 @@
+{
+  "doc_title": "[Analog Agent] suite_05_current_mirror (65 nm CMOS GP) \u2014 Circuit Report",
+  "circuit": "suite_05_current_mirror",
+  "circuit_type": "current_mirror_2t",
+  "pdk_label": "65 nm CMOS GP",
+  "category": "02_biasing_circuits",
+  "cadence_host_dir": "~/proj/analog_agent_suite/02_biasing_circuits/05_current_mirror",
+  "virtuoso_library": "analog_suite_10",
+  "virtuoso_category": "02_Biasing_Circuits",
+  "virtuoso_cells": [
+    "c05_current_mirror"
+  ],
+  "readme_md": "README.md",
+  "html_report": "circuit_report.html",
+  "tab1_md": "tab1_summary.md",
+  "tab2_md": "tab2_iterations.md",
+  "tab1_url_batch": "tab1_url_batch.json",
+  "tab2_url_batch": "tab2_url_batch.json",
+  "figures": [
+    {
+      "id": "topology_diagram",
+      "title": "Modular Circuit Architecture & Signal Flow",
+      "file": "figures/topology_diagram.png"
+    },
+    {
+      "id": "mod_i_core",
+      "title": "Module I_CORE Virtuoso Schematic \u2014 Core Stage (current_mirror_2t) (c05_current_mirror)",
+      "file": "figures/c05_current_mirror.png"
+    },
+    {
+      "id": "adel_viva",
+      "title": "Cadence Virtuoso ADE L / ViVA Result Graph",
+      "file": "figures/vb_adel_viva_05_current_mirror.png"
+    },
+    {
+      "id": "bode_response",
+      "title": "Spectre AC Bode Magnitude & Phase Response",
+      "file": "figures/bode_response.png"
+    },
+    {
+      "id": "dc_sweep",
+      "title": "Spectre DC Sweep Characteristic",
+      "file": "figures/dc_sweep.png"
+    },
+    {
+      "id": "op_headroom",
+      "title": "MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+      "file": "figures/op_headroom.png"
+    },
+    {
+      "id": "svs_convergence",
+      "title": "Optimization SVS Convergence & Spec Compliance Margins",
+      "file": "figures/svs_convergence.png"
+    },
+    {
+      "id": "param_trajectory",
+      "title": "Design Parameter Evolution Across Iterations",
+      "file": "figures/param_trajectory.png"
+    }
+  ]
+}

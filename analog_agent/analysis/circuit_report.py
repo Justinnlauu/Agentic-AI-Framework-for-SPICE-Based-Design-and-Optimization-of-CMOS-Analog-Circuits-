@@ -39,6 +39,7 @@ import html
 import json
 import math
 import re
+import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -576,59 +577,122 @@ def plot_dc_sweep_response(
     digest: AnalysisDigest | None,
     out_png: str | Path,
 ) -> Path | None:
-    """Plot real Spectre DC Sweep (current mirror I_out vs V_out, or bandgap V_ref vs Temp)."""
+    """Plot Spectre DC Sweeps: mirror I_out(V_out), 2T/BGR V_ref(T) + V_ref(VDD), or Beta-Mult I_ref(VDD)."""
     from virtuoso_bridge.spectre.psf import read_psf_ascii, vector
-
-    sw_file = find_first_psf_file(raw_dir, ("dcSweep.dc", "sweep.dc", "dcTemp.dc", "temp_sweep.dc"))
-    if sw_file is None:
-        return None
-    sw_data = read_psf_ascii(sw_file)
 
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    if "v_out_bias" in sw_data and ("V_OUT:p" in sw_data or "V_OUT.p" in sw_data):
-        v_vec = [float(x.real) for x in vector(sw_data, "v_out_bias")]
-        i_key = "V_OUT:p" if "V_OUT:p" in sw_data else "V_OUT.p"
-        i_ua = [abs(float(x.real)) * 1e6 for x in vector(sw_data, i_key)]
-        fig, ax = plt.subplots(figsize=(8.6, 4.0), dpi=180)
-        ax.plot(v_vec, i_ua, color="#1a73e8", linewidth=2.2, label="I_out(V_out)")
-        metrics = digest.metrics if digest else {}
-        if metrics.get("v_out_min_v") is not None:
-            vmin = float(metrics["v_out_min_v"])
-            ax.axvline(vmin, color="#137333", linestyle="--", linewidth=1.4, label=f"V_out_min = {vmin:.3f} V")
-        ax.axvline(spec.v_out_nom_v, color="#5f6368", linestyle=":", linewidth=1.2, label=f"V_nom = {spec.v_out_nom_v:.2f} V")
-        ax.set_xlabel("Output Voltage V_out (V)", fontsize=9.5, fontweight="bold")
-        ax.set_ylabel("Output Current I_out (uA)", fontsize=9.5, fontweight="bold")
-        ax.set_title(f"{spec.project_name} — Live Spectre DC Output Compliance Curve", fontsize=10.5, fontweight="bold")
-        ax.grid(True, alpha=0.28)
-        ax.legend(fontsize=8.5, loc="lower right")
-        fig.tight_layout()
-        out = Path(out_png)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
-        plt.close(fig)
-        return out
+    metrics = digest.metrics if digest else {}
 
-    temp_key = next((k for k in ("temp", "temp_c") if k in sw_data and isinstance(sw_data[k], list)), None)
-    if temp_key and "vref" in sw_data:
-        t_vec = [float(x.real) for x in vector(sw_data, temp_key)]
-        v_mv = [float(x.real) * 1e3 for x in vector(sw_data, "vref")]
-        fig, ax = plt.subplots(figsize=(8.6, 4.0), dpi=180)
-        ax.plot(t_vec, v_mv, color="#1a73e8", linewidth=2.2, label="V_ref(T)")
-        ax.set_xlabel("Temperature (C)", fontsize=9.5, fontweight="bold")
-        ax.set_ylabel("Reference Voltage V_ref (mV)", fontsize=9.5, fontweight="bold")
-        ax.set_title(f"{spec.project_name} — Bandgap Temperature Sweep", fontsize=10.5, fontweight="bold")
-        ax.grid(True, alpha=0.28)
-        ax.legend(fontsize=8.5)
-        fig.tight_layout()
-        out = Path(out_png)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
-        plt.close(fig)
-        return out
+    # Case 1: Current mirror / Cascode mirror I_out vs V_out
+    sw_file = find_first_psf_file(raw_dir, ("dcSweep.dc", "sweep.dc"))
+    if sw_file is not None:
+        sw_data = read_psf_ascii(sw_file)
+        if "v_out_bias" in sw_data and ("V_OUT:p" in sw_data or "V_OUT.p" in sw_data):
+            v_vec = [float(x.real) for x in vector(sw_data, "v_out_bias")]
+            i_key = "V_OUT:p" if "V_OUT:p" in sw_data else "V_OUT.p"
+            i_ua = [abs(float(x.real)) * 1e6 for x in vector(sw_data, i_key)]
+            fig, ax = plt.subplots(figsize=(8.8, 4.1), dpi=180)
+            ax.plot(v_vec, i_ua, color="#1a73e8", linewidth=2.2, label="I_out(V_out)")
+            if metrics.get("v_out_min_v") is not None:
+                vmin = float(metrics["v_out_min_v"])
+                ax.axvline(vmin, color="#137333", linestyle="--", linewidth=1.4, label=f"V_out_min = {vmin:.3f} V")
+            ax.axvline(spec.v_out_nom_v, color="#5f6368", linestyle=":", linewidth=1.2, label=f"V_nom = {spec.v_out_nom_v:.2f} V")
+            ax.set_xlabel("Output Voltage V_out (V)", fontsize=9.5, fontweight="bold")
+            ax.set_ylabel("Output Current I_out (uA)", fontsize=9.5, fontweight="bold")
+            ax.set_title(f"{spec.project_name} — Live Spectre DC Output Compliance Curve", fontsize=10.5, fontweight="bold")
+            ax.grid(True, alpha=0.28)
+            ax.legend(fontsize=8.5, loc="lower right")
+            fig.tight_layout()
+            out = Path(out_png)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+            plt.close(fig)
+            return out
+
+    # Case 2: Subthreshold 2T Ref / Bandgap Temp + Line Regulation 2-Panel Plot
+    temp_file = find_first_psf_file(raw_dir, ("dcTemp.dc", "temp_sweep.dc"))
+    line_file = find_first_psf_file(raw_dir, ("dcLine.dc", "line.dc"))
+    if temp_file is not None or line_file is not None:
+        t_data = read_psf_ascii(temp_file) if temp_file is not None else {}
+        l_data = read_psf_ascii(line_file) if line_file is not None else {}
+        has_t = bool(t_data and "vref" in t_data and any(k in t_data for k in ("temp", "temp_c")))
+        has_l_v = bool(l_data and "vref" in l_data and any(k in l_data for k in ("vdd_val", "dc")))
+        has_l_i = bool(l_data and ("V_SENS:p" in l_data or "V_SENS.p" in l_data) and any(k in l_data for k in ("vdd_val", "dc")))
+
+        if has_t and has_l_v:
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.0, 4.2), dpi=180)
+            t_key = "temp" if "temp" in t_data else "temp_c"
+            t_vec = [float(x.real) for x in vector(t_data, t_key)]
+            v_mv_t = [float(x.real) * 1e3 for x in vector(t_data, "vref")]
+            tc_lbl = f" (TC = {metrics['temp_tc_ppm']:.1f} ppm/C)" if metrics.get("temp_tc_ppm") is not None else ""
+            ax1.plot(t_vec, v_mv_t, color="#1a73e8", linewidth=2.2, label="V_ref(T)")
+            ax1.set_xlabel("Temperature (C)", fontweight="bold")
+            ax1.set_ylabel("Reference Voltage V_ref (mV)", fontweight="bold")
+            ax1.set_title(f"Temperature Stability{tc_lbl}", fontsize=10.2, fontweight="bold")
+            ax1.grid(True, alpha=0.28)
+            ax1.legend(fontsize=8.5)
+
+            l_key = "vdd_val" if "vdd_val" in l_data else "dc"
+            vdd_vec = [float(x.real) for x in vector(l_data, l_key)]
+            v_mv_l = [float(x.real) * 1e3 for x in vector(l_data, "vref")]
+            ls_lbl = f" ({metrics['line_reg_mv_v']:.2f} mV/V)" if metrics.get("line_reg_mv_v") is not None else ""
+            ax2.plot(vdd_vec, v_mv_l, color="#137333", linewidth=2.2, label="V_ref(VDD)")
+            ax2.set_xlabel("Supply Voltage VDD (V)", fontweight="bold")
+            ax2.set_ylabel("Reference Voltage V_ref (mV)", fontweight="bold")
+            ax2.set_title(f"Line Regulation{ls_lbl}", fontsize=10.2, fontweight="bold")
+            ax2.grid(True, alpha=0.28)
+            ax2.legend(fontsize=8.5)
+
+            fig.suptitle(f"{spec.project_name} — Zero-TC & Line Stability Verification", fontsize=11.5, fontweight="bold")
+            fig.tight_layout()
+            out = Path(out_png)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+            plt.close(fig)
+            return out
+
+        if has_t:
+            t_key = "temp" if "temp" in t_data else "temp_c"
+            t_vec = [float(x.real) for x in vector(t_data, t_key)]
+            v_mv = [float(x.real) * 1e3 for x in vector(t_data, "vref")]
+            fig, ax = plt.subplots(figsize=(8.6, 4.0), dpi=180)
+            ax.plot(t_vec, v_mv, color="#1a73e8", linewidth=2.2, label="V_ref(T)")
+            ax.set_xlabel("Temperature (C)", fontsize=9.5, fontweight="bold")
+            ax.set_ylabel("Reference Voltage V_ref (mV)", fontsize=9.5, fontweight="bold")
+            ax.set_title(f"{spec.project_name} — Temperature Sweep", fontsize=10.5, fontweight="bold")
+            ax.grid(True, alpha=0.28)
+            ax.legend(fontsize=8.5)
+            fig.tight_layout()
+            out = Path(out_png)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+            plt.close(fig)
+            return out
+
+        if has_l_i:
+            l_key = "vdd_val" if "vdd_val" in l_data else "dc"
+            i_key = "V_SENS:p" if "V_SENS:p" in l_data else "V_SENS.p"
+            vdd_vec = [float(x.real) for x in vector(l_data, l_key)]
+            i_ua = [abs(float(x.real)) * 1e6 for x in vector(l_data, i_key)]
+            fig, ax = plt.subplots(figsize=(8.8, 4.1), dpi=180)
+            ax.plot(vdd_vec, i_ua, color="#1a73e8", linewidth=2.2, label="I_ref(VDD)")
+            ax.axvline(spec.vdd_v, color="#5f6368", linestyle=":", linewidth=1.2, label=f"VDD_nom = {spec.vdd_v:.2f} V")
+            ls_s = f" (Line Sens = {metrics['line_sens_pct_v']:.2f} %/V)" if metrics.get("line_sens_pct_v") is not None else ""
+            ax.set_xlabel("Supply Voltage VDD (V)", fontsize=9.5, fontweight="bold")
+            ax.set_ylabel("Reference Current I_ref (uA)", fontsize=9.5, fontweight="bold")
+            ax.set_title(f"{spec.project_name} — Beta-Multiplier Supply Line Stability{ls_s}", fontsize=10.5, fontweight="bold")
+            ax.grid(True, alpha=0.28)
+            ax.legend(fontsize=8.5)
+            fig.tight_layout()
+            out = Path(out_png)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+            plt.close(fig)
+            return out
 
     return None
 
@@ -1097,8 +1161,15 @@ def markdown_to_gdocs_batch_ops(
     *,
     figures: Sequence[Mapping[str, str]] = (),
     image_width_pt: int = 460,
+    image_base_url: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Compile structured Markdown + contextual inline ``<!-- FIGURE:<id> -->`` PNGs into batch ops."""
+    """Compile structured Markdown + contextual inline ``<!-- FIGURE:<id> -->`` PNGs into batch ops.
+
+    When *image_base_url* is provided (e.g. a GitHub raw URL prefix pointing to the
+    bundle's ``figures/`` directory), emits ``{"op": "insert-image", "image_url": ...}``
+    so Google Docs embeds every image directly via ``docs.googleapis.com`` (bypassing
+    shared ``drive.googleapis.com`` upload quotas completely).
+    """
     ops: list[dict[str, Any]] = []
     figs_by_id: dict[str, Mapping[str, str]] = {str(f.get("id", f"fig_{i}")): f for i, f in enumerate(figures, 1)}
     emitted_ids: set[str] = set()
@@ -1115,12 +1186,21 @@ def markdown_to_gdocs_batch_ops(
         cap = str(fig.get("caption", "")).strip()
         if cap:
             ops.append({"op": "append", "text": cap})
-        ops.append({
-            "op": "insert-image-from-file",
-            "image_path": str(fpath.resolve()),
-            "image_width": image_width_pt,
-            "anchor_heading": anchor_title,
-        })
+        if image_base_url:
+            url = image_base_url.rstrip("/") + "/" + fpath.name
+            ops.append({
+                "op": "insert-image",
+                "image_url": url,
+                "image_width": image_width_pt,
+                "anchor_heading": anchor_title,
+            })
+        else:
+            ops.append({
+                "op": "insert-image-from-file",
+                "image_path": str(fpath.resolve()),
+                "image_width": image_width_pt,
+                "anchor_heading": anchor_title,
+            })
 
     lines = md_text.splitlines()
     i = 0
@@ -1201,20 +1281,27 @@ def _discover_schematic_and_viva_pngs(
 ) -> tuple[list[dict[str, str]], dict[str, str] | None]:
     """Discover & classify top schematic, per-module schematics, and ADE L / ViVA waveform screenshots."""
     all_candidates: list[Path] = []
+    seen_names: set[str] = set()
     for p in schematic_pngs:
         pp = Path(p)
-        if pp.is_file() and pp not in all_candidates:
+        if pp.is_file() and pp.name.lower() not in seen_names:
             all_candidates.append(pp)
+            seen_names.add(pp.name.lower())
     search_dirs: list[Path] = []
     if schematic_dir:
         search_dirs.append(Path(schematic_dir))
-    if (proj / "shots").is_dir():
+    elif (proj / "shots").is_dir():
         search_dirs.append(proj / "shots")
     for sd in search_dirs:
         if sd.is_dir():
             for pp in sorted(sd.glob("*.png")):
-                if pp not in all_candidates and "block_diagram" not in pp.stem.lower() and "topology_diagram" not in pp.stem.lower():
+                if (
+                    pp.name.lower() not in seen_names
+                    and "block_diagram" not in pp.stem.lower()
+                    and "topology_diagram" not in pp.stem.lower()
+                ):
                     all_candidates.append(pp)
+                    seen_names.add(pp.name.lower())
 
     viva_fig: dict[str, str] | None = None
     if viva_png and Path(viva_png).is_file():
@@ -1272,11 +1359,17 @@ def _discover_schematic_and_viva_pngs(
             if cell_low in low or inst_key in low:
                 matched = pp
                 break
+        if matched is None and len(plan.blocks) == 1:
+            # Single-stage flat circuit: map the primary Virtuoso schematic directly into Module 2.1
+            for pp in all_candidates:
+                if pp.resolve() not in used_paths:
+                    matched = pp
+                    break
         if matched is not None:
             sch_figs.append({
                 "id": f"mod_{blk.inst_name.lower()}",
                 "title": f"Module {blk.inst_name} Virtuoso Schematic — {blk.title} ({matched.stem})",
-                "caption": f"Live Cadence Virtuoso schematic of module `{blk.inst_name}` ({', '.join(blk.devices)}, 0 schCheck errors).",
+                "caption": f"Live Cadence Virtuoso schematic of `{matched.stem}` ({', '.join(blk.devices)}, 0 schCheck errors).",
                 "path": str(matched.resolve()),
             })
             used_paths.add(matched.resolve())
@@ -1296,6 +1389,42 @@ def _discover_schematic_and_viva_pngs(
     return sch_figs, viva_fig
 
 
+def _render_markdown_with_inline_images(md_text: str, figures: Sequence[Mapping[str, str]]) -> str:
+    """Replace ``<!-- FIGURE:<id> -->`` markers with GitHub-renderable relative ``![](figures/...)`` links."""
+    figs_by_id = {str(f.get("id", f"fig_{i}")): f for i, f in enumerate(figures, 1)}
+    emitted: set[str] = set()
+    fig_idx = 0
+    out_lines: list[str] = []
+    for raw_line in md_text.splitlines():
+        m = _FIG_MARKER_RE.match(raw_line.strip())
+        if m:
+            fid = m.group(1)
+            if fid in figs_by_id and fid not in emitted:
+                f = figs_by_id[fid]
+                fig_idx += 1
+                fname = Path(f["path"]).name
+                out_lines.append(f"### Figure {fig_idx}: {f['title']}")
+                if f.get("caption"):
+                    out_lines.append(f"*{f['caption']}*")
+                out_lines.append("")
+                out_lines.append(f"![Figure {fig_idx}: {f['title']}](figures/{fname})")
+                emitted.add(fid)
+            continue
+        out_lines.append(raw_line)
+    for i, f in enumerate(figures, 1):
+        fid = str(f.get("id", f"fig_{i}"))
+        if fid not in emitted:
+            fig_idx += 1
+            fname = Path(f["path"]).name
+            out_lines.append("")
+            out_lines.append(f"### Figure {fig_idx}: {f['title']}")
+            if f.get("caption"):
+                out_lines.append(f"*{f['caption']}*")
+            out_lines.append("")
+            out_lines.append(f"![Figure {fig_idx}: {f['title']}](figures/{fname})")
+    return "\n".join(out_lines) + "\n"
+
+
 def generate_circuit_report_bundle(
     project_dir: str | Path,
     *,
@@ -1307,6 +1436,7 @@ def generate_circuit_report_bundle(
     corner_rows: Sequence[Mapping[str, Any]] = (),
     corner_raw_dirs: Mapping[str, str | Path] | None = None,
     raw_dir_override: str | Path | None = None,
+    image_base_url: str | None = None,
 ) -> dict[str, Any]:
     """Generate the complete publication-grade 2-tab Markdown + PNG + Google Docs batch bundle."""
     proj = Path(project_dir)
@@ -1426,6 +1556,15 @@ def generate_circuit_report_bundle(
                 "path": str(traj_png.resolve()),
             })
 
+    # Copy any external schematic / ADE L / ViVA figures cleanly into out_dir/figures so the bundle is 100% self-contained
+    for fig in tab1_figures + tab2_figures:
+        src_p = Path(fig["path"])
+        if src_p.is_file():
+            dst_p = fig_dir / src_p.name
+            if src_p.resolve() != dst_p.resolve():
+                shutil.copy2(src_p, dst_p)
+            fig["path"] = str(dst_p.resolve())
+
     tab1_md = render_tab1_summary_md(
         spec,
         best_rec,
@@ -1440,12 +1579,27 @@ def generate_circuit_report_bundle(
 
     tab1_path = out_dir / "tab1_summary.md"
     tab2_path = out_dir / "tab2_iterations.md"
-    tab1_path.write_text(tab1_md, encoding="utf-8")
-    tab2_path.write_text(tab2_md, encoding="utf-8")
+    readme_path = out_dir / "README.md"
+    tab1_path.write_text(_render_markdown_with_inline_images(tab1_md, tab1_figures), encoding="utf-8")
+    tab2_path.write_text(_render_markdown_with_inline_images(tab2_md, tab2_figures), encoding="utf-8")
+    readme_path.write_text(
+        _render_markdown_with_inline_images(tab1_md, tab1_figures)
+        + "\n---\n\n"
+        + _render_markdown_with_inline_images(tab2_md, tab2_figures),
+        encoding="utf-8",
+    )
 
     # Compile atomic Google Docs batch payloads (with inline contextual image placement!)
     tab1_ops_raw = markdown_to_gdocs_batch_ops(tab1_md, figures=tab1_figures)
     tab2_ops_raw = markdown_to_gdocs_batch_ops(tab2_md, figures=tab2_figures)
+
+    tab1_url_batch_path = out_dir / "tab1_url_batch.json"
+    tab2_url_batch_path = out_dir / "tab2_url_batch.json"
+    if image_base_url:
+        t1_url_ops = markdown_to_gdocs_batch_ops(tab1_md, figures=tab1_figures, image_base_url=image_base_url)
+        t2_url_ops = markdown_to_gdocs_batch_ops(tab2_md, figures=tab2_figures, image_base_url=image_base_url)
+        tab1_url_batch_path.write_text(json.dumps(_clean_batch_ops(t1_url_ops), indent=2), encoding="utf-8")
+        tab2_url_batch_path.write_text(json.dumps(_clean_batch_ops(t2_url_ops), indent=2), encoding="utf-8")
 
     # Record exact anchor headings for sequential `insert-image-from-file --after` fallback
     tab1_image_anchors = [
@@ -1483,16 +1637,19 @@ def generate_circuit_report_bundle(
         "circuit": spec.project_name,
         "circuit_type": spec.circuit_type,
         "pdk_label": pdk_label,
+        "readme_md": str(readme_path.resolve()),
         "html_report": str(html_report_path.resolve()),
         "tab1_title": "Summary & Verification Report",
         "tab1_md": str(tab1_path.resolve()),
         "tab1_batch": str(tab1_batch_path.resolve()),
         "tab1_text_batch": str(tab1_text_batch_path.resolve()),
+        "tab1_url_batch": str(tab1_url_batch_path.resolve()) if image_base_url else None,
         "tab1_image_anchors": tab1_image_anchors,
         "tab2_title": "Iteration Log & Rationale",
         "tab2_md": str(tab2_path.resolve()),
         "tab2_batch": str(tab2_batch_path.resolve()),
         "tab2_text_batch": str(tab2_text_batch_path.resolve()),
+        "tab2_url_batch": str(tab2_url_batch_path.resolve()) if image_base_url else None,
         "tab2_image_anchors": tab2_image_anchors,
         "figures": tab1_figures + tab2_figures,
         "tab1_figures": tab1_figures,

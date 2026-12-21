@@ -1,0 +1,11 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 temp_c=27 w_top=2u l_top=4u w_bot=20u l_bot=1u
+
+// Portable placeholder models (overlaid cleanly onto commercial 65nm native + HVT models via --model-overlay)
+model nch_nat bsim4 type=n vth0=0.05
+model nch_hvt bsim4 type=n vth0=0.55
+
+include "../dut/subthreshold_2t_ref.scs"
+include "../tb/tb_subthreshold_2t_ref.scs"

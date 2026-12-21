@@ -129,7 +129,7 @@ def render_run_deck(
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     eff_includes, eff_aliases = resolve_model_overlay(model_includes, model_aliases)
-    placeholder_names = {"nch", "pch", "pnp_sub", *eff_aliases.keys()}
+    placeholder_names = {"nch", "pch", "pnp_sub", "nch_hvt", "nch_lvt", "nch_nat", *eff_aliases.keys()}
 
     spec_map = {p.name: p for p in param_specs}
     snapped = snap_params(params, param_specs)

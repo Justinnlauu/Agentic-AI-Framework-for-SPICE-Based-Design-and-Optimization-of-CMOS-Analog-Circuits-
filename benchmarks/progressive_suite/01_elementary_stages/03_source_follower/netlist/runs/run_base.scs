@@ -1,0 +1,10 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 v_in_cm=0.95 c_load=300f temp_c=27 w_sf=20u l_sf=120n w_bias=14u l_bias=250n v_bn=0.45
+
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/source_follower.scs"
+include "../tb/tb_source_follower.scs"

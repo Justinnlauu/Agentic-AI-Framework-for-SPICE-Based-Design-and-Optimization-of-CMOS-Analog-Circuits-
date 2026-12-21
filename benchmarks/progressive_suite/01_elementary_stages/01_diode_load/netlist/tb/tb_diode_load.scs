@@ -1,0 +1,13 @@
+// Testbench: Diode-Loaded CS Amplifier (DC OP + AC Bode)
+V_VDD (vdd 0) vsource dc=vdd_val type=dc
+V_VSS (vss 0) vsource dc=0 type=dc
+V_IN (vin 0) vsource dc=v_in_cm mag=1 type=dc
+C_LOAD (vout 0) capacitor c=c_load
+I_DUT (vin vout vdd vss) diode_load w_in=w_in l_in=l_in w_ld=w_ld l_ld=l_ld
+
+simulatorOptions options reltol=1e-4 vabstol=1e-6 iabstol=1e-12 temp=temp_c tnom=27
+dcOp dc write="spectre.dc" maxiters=150 maxsteps=10000 annotate=status
+dcOpInfo info what=oppoint where=rawfile
+ac ac start=1k stop=50G dec=20 annotate=status
+save vin vout V_VDD:p I_DUT.MN_IN:oppoint I_DUT.MP_DIODE:oppoint
+saveOptions options save=selected

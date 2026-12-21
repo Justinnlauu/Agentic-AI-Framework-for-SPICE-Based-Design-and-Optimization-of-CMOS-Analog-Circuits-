@@ -1,0 +1,16 @@
+// Curated DUT subcircuit: Telescopic Cascode CMOS OTA (Tier 2 benchmark)
+// MOS terminal order: D G S B (drain gate source bulk/body)
+subckt telescopic_ota (vinp vinn vout vbn vbncas vbpcas vbp vdd vss)
+parameters w_in=16u l_in=180n w_ncas=16u w_pload=14u l_pload=250n w_pcas=14u w_tail=18u
+    MN_INP (n_sp vinp n_tail vss) nch w=w_in l=l_in nf=4 m=1
+    MN_INN (n_sn vinn n_tail vss) nch w=w_in l=l_in nf=4 m=1
+    MN_CASP (n_mir vbncas n_sp vss) nch w=w_ncas l=l_in nf=4 m=1
+    MN_CASN (vout vbncas n_sn vss) nch w=w_ncas l=l_in nf=4 m=1
+    MP_CAS1 (n_mir vbpcas n_p1 vdd) pch w=w_pcas l=l_pload nf=4 m=1
+    MP_CAS2 (vout vbpcas n_p2 vdd) pch w=w_pcas l=l_pload nf=4 m=1
+    // Wide-swing PMOS current mirror converting differential current to single-ended vout
+    MP_LD1 (n_p1 n_mir vdd vdd) pch w=w_pload l=l_pload nf=4 m=1
+    MP_LD2 (n_p2 n_mir vdd vdd) pch w=w_pload l=l_pload nf=4 m=1
+    R_BP_BLEED (n_mir vbp) resistor r=100M
+    MN_TAIL (n_tail vbn vss vss) nch w=w_tail l=l_pload nf=4 m=1
+ends telescopic_ota

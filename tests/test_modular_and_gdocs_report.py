@@ -151,6 +151,7 @@ def test_circuit_report_bundle_generates_two_tabs_batch_json_and_figures(tmp_pat
         proj,
         pdk_label="65 nm CMOS",
         schematic_dir=shots,
+        image_base_url="https://raw.githubusercontent.com/example/repo/main/reports/miller/figures",
         corner_rows=[{
             "circuit": "miller_opamp",
             "corner": "tt_aps",
@@ -164,29 +165,34 @@ def test_circuit_report_bundle_generates_two_tabs_batch_json_and_figures(tmp_pat
     t2_md = Path(manifest["tab2_md"]).read_text(encoding="utf-8")
     t1_batch = json.loads(Path(manifest["tab1_batch"]).read_text(encoding="utf-8"))
     t1_text_batch = json.loads(Path(manifest["tab1_text_batch"]).read_text(encoding="utf-8"))
+    t1_url_batch = json.loads(Path(manifest["tab1_url_batch"]).read_text(encoding="utf-8"))
     t2_batch = json.loads(Path(manifest["tab2_batch"]).read_text(encoding="utf-8"))
     t2_text_batch = json.loads(Path(manifest["tab2_text_batch"]).read_text(encoding="utf-8"))
+    t2_url_batch = json.loads(Path(manifest["tab2_url_batch"]).read_text(encoding="utf-8"))
 
     assert "Circuit Summary & Verification Report" in t1_md
     assert "Modular Circuit Architecture" in t1_md
     assert "### 2.1 Module `I_DIFF_IN`" in t1_md
     assert "### 2.2 Module `I_COMP`" in t1_md
     assert "### 2.3 Module `I_CS_OUT`" in t1_md
-    assert "<!-- FIGURE:mod_i_diff_in -->" in t1_md
-    assert "<!-- FIGURE:mod_i_comp -->" in t1_md
-    assert "<!-- FIGURE:mod_i_cs_out -->" in t1_md
-    assert "<!-- FIGURE:adel_viva -->" in t1_md
-    assert "<!-- FIGURE:op_headroom -->" in t1_md
+    assert "figures/vb_mod_miller_diff_in.png" in t1_md
+    assert "figures/vb_mod_miller_comp.png" in t1_md
+    assert "figures/vb_mod_miller_cs_out.png" in t1_md
+    assert "figures/vb_adel_viva_miller_bode.png" in t1_md
+    assert "figures/op_headroom.png" in t1_md
     assert "tt_aps" in t1_md
     assert "Recommended Engineering Next Actions" in t1_md
     assert "Iteration Log & Engineering Rationale" in t2_md
     assert "Accepted Milestone Engineering Walkthrough" in t2_md
-    assert "<!-- FIGURE:svs_convergence -->" in t2_md
+    assert "figures/svs_convergence.png" in t2_md
+    assert Path(manifest["readme_md"]).is_file()
     assert any(op["op"] == "insert-table" for op in t1_batch)
     assert sum(1 for op in t1_batch if op["op"] == "insert-image-from-file") >= 7
+    assert sum(1 for op in t1_url_batch if op["op"] == "insert-image") >= 7
     assert all(op["op"] != "insert-image-from-file" for op in t1_text_batch)
     assert any(op["op"] == "insert-table" for op in t2_batch)
     assert any(op["op"] == "insert-image-from-file" for op in t2_batch)
+    assert any(op["op"] == "insert-image" for op in t2_url_batch)
     assert all(op["op"] != "insert-image-from-file" for op in t2_text_batch)
     assert len(manifest["tab1_image_anchors"]) >= 7
     html_p = Path(manifest["html_report"])
@@ -198,6 +204,41 @@ def test_circuit_report_bundle_generates_two_tabs_batch_json_and_figures(tmp_pat
     viva_sk = _build_viva_plot_skill(remote_raw_dir="/tmp/raw", remote_png="/tmp/out.png", analysis="ac", signal="vout")
     for token in ("openResults", "awvCreatePlotWindow", "awvPlotWaveform", "awvLogXAxis", "saveGraphImage", "awvCloseWindow"):
         assert token in viva_sk
+
+
+def test_progressive_11_circuit_suite_schemas_and_builders() -> None:
+    """All 11 progressive suite circuits must validate against DesignSpec and emit clean Virtuoso SKILL."""
+    from analog_agent.bridge.suite_builders import (
+        FLAT_BUILDERS,
+        build_folded_modular_plan,
+        build_telescopic_modular_plan,
+    )
+    from analog_agent.schemas import DesignSpec
+
+    repo_root = Path(__file__).resolve().parents[1]
+    suite_root = repo_root / "benchmarks" / "progressive_suite"
+    specs = sorted(suite_root.rglob("spec.yaml"))
+    assert len(specs) == 11
+    for sp in specs:
+        spec = DesignSpec.model_validate(yaml.safe_load(sp.read_text(encoding="utf-8")))
+        assert spec.tunable_dim_d == len(spec.parameters)
+        assert (sp.parent / spec.dut_netlist).is_file()
+        assert (sp.parent / spec.run_netlist).is_file()
+
+    dev_n = PDKDeviceProfile(lib="pdk65", cell="nch", shorthand_map={"w": "w", "l": "l", "nf": "fingers", "m": "m"}, width_is_per_finger=True)
+    dev_p = PDKDeviceProfile(lib="pdk65", cell="pch", shorthand_map={"w": "w", "l": "l", "nf": "fingers", "m": "m"}, width_is_per_finger=True)
+    pdk = PDKProfile(pdk_name="pdk65", lib="pdk65", nmos=dev_n, pmos=dev_p)
+
+    for key, (_cat, cell, fn) in FLAT_BUILDERS.items():
+        sk = fn("analog_suite_10", cell, pdk, {}).emit_skill()
+        assert "dbOpenCellViewByType" in sk and cell in sk, key
+
+    for plan in (build_telescopic_modular_plan({}), build_folded_modular_plan({})):
+        assert len(plan.blocks) == 3
+        for blk in plan.blocks:
+            assert blk.build_leaf_fn is not None
+            sk = blk.build_leaf_fn("analog_suite_10", blk.cell_name, pdk, {}).emit_skill()
+            assert "dbOpenCellViewByType" in sk
 
 
 def test_modular_tia_spectre_and_mock_virtuoso_hierarchy(tmp_path: Path) -> None:

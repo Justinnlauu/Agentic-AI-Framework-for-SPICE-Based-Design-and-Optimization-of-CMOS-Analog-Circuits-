@@ -1,0 +1,14 @@
+// Testbench for CMOS Current Mirror (Nominal 27C: DC OP + Output Sweep + AC Zout)
+V_VDD (vdd 0) vsource dc=vdd_val type=dc
+V_VSS (vss 0) vsource dc=0 type=dc
+I_REF (vdd iref_node) isource dc=i_ref_val type=dc
+V_OUT (out_node 0) vsource dc=v_out_bias mag=1 type=dc
+I_MIRROR (iref_node out_node vss) current_mirror w_unit=w_unit l_mir=l_mir nf_ref=nf_ref nf_out=nf_out
+
+simulatorOptions options reltol=1e-4 vabstol=1e-6 iabstol=1e-12 temp=temp_c tnom=27
+dcOp dc write="spectre.dc" maxiters=150 maxsteps=10000 annotate=status
+dcOpInfo info what=oppoint where=rawfile
+dcSweep dc param=v_out_bias start=0 stop=1.2 step=0.012
+ac_zout ac start=1k stop=10G dec=20 annotate=status
+save iref_node out_node V_OUT:p I_REF:p I_MIRROR.M_REF:oppoint I_MIRROR.M_OUT:oppoint
+saveOptions options save=selected

@@ -1000,6 +1000,65 @@ def _run_one_extractor(
                 return v_pt
         return None
 
+    if kind == "dc_temp_tc_ppm":
+        sw_data = _load(("dcTemp.dc", "temp.dc", "temp_sweep.dc"))
+        if not sw_data:
+            return None
+        t_key = str(opts.get("sweep_var", "temp"))
+        t_vec_c = _read_signal_vector(sw_data, t_key) or _read_signal_vector(sw_data, "temp")
+        v_vec_c = _read_signal_vector(sw_data, ext.signal)
+        if not t_vec_c or not v_vec_c or len(t_vec_c) < 2 or len(t_vec_c) != len(v_vec_c):
+            return None
+        ts = [c.real for c in t_vec_c]
+        vs = [c.real for c in v_vec_c]
+        dt = max(ts) - min(ts)
+        if dt <= 1e-6:
+            return None
+        nom_t = float(opts.get("t_nom_c", 27.0))
+        nom_idx = min(range(len(ts)), key=lambda i: abs(ts[i] - nom_t))
+        v_nom = abs(vs[nom_idx])
+        if v_nom <= 1e-9:
+            return None
+        return ((max(vs) - min(vs)) / (v_nom * dt)) * 1e6
+
+    if kind in ("dc_line_reg_mv_v", "dc_line_sens_pct_v"):
+        sw_data = _load(("dcLine.dc", "line.dc", "vdd_sweep.dc"))
+        if not sw_data:
+            return None
+        x_key = str(opts.get("sweep_var", "vdd_val"))
+        x_vec_c = _read_signal_vector(sw_data, x_key) or _read_signal_vector(sw_data, "vdd_val") or _read_signal_vector(sw_data, "dc")
+        y_vec_c = _read_signal_vector(sw_data, ext.signal)
+        if not x_vec_c or not y_vec_c or len(x_vec_c) < 2 or len(x_vec_c) != len(y_vec_c):
+            return None
+        xs = [c.real for c in x_vec_c]
+        ys = [abs(c.real) if opts.get("abs", False) else c.real for c in y_vec_c]
+        dx = max(xs) - min(xs)
+        if dx <= 1e-9:
+            return None
+        dy = max(ys) - min(ys)
+        if kind == "dc_line_reg_mv_v":
+            return (dy / dx) * 1e3
+        nom_x = float(opts.get("vdd_nom_v", spec.vdd_v))
+        nom_idx = min(range(len(xs)), key=lambda i: abs(xs[i] - nom_x))
+        y_nom = abs(ys[nom_idx])
+        if y_nom <= 1e-18:
+            return None
+        return (dy / (y_nom * dx)) * 100.0
+
+    if kind == "ac_rout_ohm":
+        ac_data = _load(("ac_rout.ac", "ac_zout.ac", "ac.ac"))
+        bode = extract_ac_bode(ac_data, ext.signal, ext.ref_signal)
+        if bode is None or not bode[0]:
+            return None
+        freqs, mag_db, _ = bode
+        f_eval = float(opts.get("f_eval_hz", freqs[0]))
+        idx = min(range(len(freqs)), key=lambda i: abs(freqs[i] - f_eval))
+        mag_lin = 10.0 ** (mag_db[idx] / 20.0)
+        # If measured via 1V AC source current (`invert: true`), Rout = 1 / |I_ac|
+        if opts.get("invert", False):
+            return (1.0 / mag_lin) if mag_lin > 1e-18 else None
+        return mag_lin
+
     if kind.startswith("ac_"):
         ac_data = _load(("ac.ac", "ac.ac.ac", "ac_zout.ac", "stb.stb", "loopgain.stb"))
         bode = extract_ac_bode(ac_data, ext.signal, ext.ref_signal)

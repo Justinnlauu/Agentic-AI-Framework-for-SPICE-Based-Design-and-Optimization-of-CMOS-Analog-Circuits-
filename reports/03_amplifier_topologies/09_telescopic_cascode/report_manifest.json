@@ -1,0 +1,74 @@
+{
+  "doc_title": "[Analog Agent] suite_09_telescopic_cascode (65 nm CMOS GP) \u2014 Circuit Report",
+  "circuit": "suite_09_telescopic_cascode",
+  "circuit_type": "telescopic_cascode_ota",
+  "pdk_label": "65 nm CMOS GP",
+  "category": "03_amplifier_topologies",
+  "cadence_host_dir": "~/proj/analog_agent_suite/03_amplifier_topologies/09_telescopic_cascode",
+  "virtuoso_library": "analog_suite_10",
+  "virtuoso_category": "03_Amplifier_Topologies",
+  "virtuoso_cells": [
+    "c09_telescopic_top",
+    "c09_telescopic_diff_in",
+    "c09_telescopic_cascode",
+    "c09_telescopic_pmos_load"
+  ],
+  "readme_md": "README.md",
+  "html_report": "circuit_report.html",
+  "tab1_md": "tab1_summary.md",
+  "tab2_md": "tab2_iterations.md",
+  "tab1_url_batch": "tab1_url_batch.json",
+  "tab2_url_batch": "tab2_url_batch.json",
+  "figures": [
+    {
+      "id": "topology_diagram",
+      "title": "Modular Circuit Architecture & Signal Flow",
+      "file": "figures/topology_diagram.png"
+    },
+    {
+      "id": "sch_top",
+      "title": "Virtuoso Top-Level Hierarchical Schematic (c09_telescopic_top)",
+      "file": "figures/c09_telescopic_top.png"
+    },
+    {
+      "id": "sch_extra_1",
+      "title": "Virtuoso Schematic Capture (c09_telescopic_cascode)",
+      "file": "figures/c09_telescopic_cascode.png"
+    },
+    {
+      "id": "sch_extra_2",
+      "title": "Virtuoso Schematic Capture (c09_telescopic_diff_in)",
+      "file": "figures/c09_telescopic_diff_in.png"
+    },
+    {
+      "id": "sch_extra_3",
+      "title": "Virtuoso Schematic Capture (c09_telescopic_pmos_load)",
+      "file": "figures/c09_telescopic_pmos_load.png"
+    },
+    {
+      "id": "adel_viva",
+      "title": "Cadence Virtuoso ADE L / ViVA Result Graph",
+      "file": "figures/vb_adel_viva_09_telescopic_cascode.png"
+    },
+    {
+      "id": "bode_response",
+      "title": "Spectre AC Bode Magnitude & Phase Response",
+      "file": "figures/bode_response.png"
+    },
+    {
+      "id": "op_headroom",
+      "title": "MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+      "file": "figures/op_headroom.png"
+    },
+    {
+      "id": "svs_convergence",
+      "title": "Optimization SVS Convergence & Spec Compliance Margins",
+      "file": "figures/svs_convergence.png"
+    },
+    {
+      "id": "param_trajectory",
+      "title": "Design Parameter Evolution Across Iterations",
+      "file": "figures/param_trajectory.png"
+    }
+  ]
+}

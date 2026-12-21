@@ -1,0 +1,353 @@
+[
+  {
+    "op": "heading",
+    "text": "suite_11_subthreshold_2t_ref \u2014 Circuit Summary & Verification Report",
+    "level": "1"
+  },
+  {
+    "op": "append",
+    "text": "Status: NEAR-PASS / PARTIAL (SVS = 5.4987) | Topology: subthreshold_2t_ref (tier3, D = 4) | Process: 65 nm CMOS GP | Generated: 2026-12-21 11:36 UTC"
+  },
+  {
+    "op": "heading",
+    "text": "1. Executive Verification & Figure-of-Merit Scorecard",
+    "level": "2"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Key Performance Indicator",
+        "Value"
+      ],
+      [
+        "Nominal Spec Signoff",
+        "NEAR-PASS / PARTIAL (SVS = 5.4987)"
+      ],
+      [
+        "Evaluations to Best Design",
+        "Iteration #17 / 18 total evaluations"
+      ],
+      [
+        "SVS Convergence (Init -> Best)",
+        "8.5202 -> 5.4987"
+      ],
+      [
+        "Worst-Case Saturation Margin (Vds - Vdsat)",
+        "202.2 mV"
+      ],
+      [
+        "Total Active Gate Area (W*L)",
+        "82.10 um^2"
+      ],
+      [
+        "Multi-Corner PVT Verification",
+        "Not run"
+      ],
+      [
+        "Post-Signoff +/-5% Width Sensitivity Retention",
+        "0%"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "2. Modular Circuit Architecture & Per-Module Schematic Breakdown",
+    "level": "2"
+  },
+  {
+    "op": "append",
+    "text": "Architecture: suite_11_subthreshold_2t_ref (subthreshold_2t_ref)"
+  },
+  {
+    "op": "append",
+    "text": "Modularity Gate: Recommended modular hierarchy (tier3, 2 devices, D=4): separating into functional stages improves schematic readability, per-stage debugging, and reuse."
+  },
+  {
+    "op": "heading",
+    "text": "Figure 1: Modular Circuit Architecture & Signal Flow",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "suite_11_subthreshold_2t_ref (subthreshold_2t_ref) decomposed into 1 functional block(s)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/topology_diagram.png",
+    "image_width": 460
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Module Instance",
+        "Functional Block",
+        "Role",
+        "Devices",
+        "Interface (In -> Out)",
+        "Active Devices / Bias Current"
+      ],
+      [
+        "I_CORE",
+        "Core Stage (subthreshold_2t_ref)",
+        "input_stage",
+        "M_TOP, M_BOT",
+        "VIN / IREF -> VOUT / IOUT",
+        "2 MOS (max Id = 0.0 uA)"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "2.1 Module I_CORE \u2014 Core Stage (subthreshold_2t_ref)",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Role & Function: input_stage \u2014 Single-stage CMOS subthreshold_2t_ref core (2 active devices).",
+      "Port Interface: Inputs: VIN / IREF | Outputs: VOUT / IOUT | Supplies: VDD, VSS",
+      "Devices: M_TOP, M_BOT",
+      "Stage Operating Summary: 2 active MOSFETs | Min Vds-Vdsat = 202.2 mV | Avg gm/Id = 29.0 1/V"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Figure 2: Module I_CORE Virtuoso Schematic \u2014 Core Stage (subthreshold_2t_ref) (c11_subthreshold_2t_ref)",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Live Cadence Virtuoso schematic of `c11_subthreshold_2t_ref` (M_TOP, M_BOT, 0 schCheck errors)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/c11_subthreshold_2t_ref.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "3. Target vs. Achieved Specifications & Multi-Corner Signoff",
+    "level": "2"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Metric",
+        "Target",
+        "Achieved",
+        "Abs. Margin",
+        "Margin (%)",
+        "Status"
+      ],
+      [
+        "v_ref_v",
+        ">= 200.0 mV",
+        "236.0 mV",
+        "36.0 mV",
+        "+18.0%",
+        "PASS"
+      ],
+      [
+        "temp_tc_ppm",
+        "<= 60 ppm/C",
+        "342.3 ppm/C",
+        "-282.3 ppm/C",
+        "-470.4%",
+        "FAIL"
+      ],
+      [
+        "line_reg_mv_v",
+        "<= 15 mV/V",
+        "26.92 mV/V",
+        "-11.92 mV/V",
+        "-79.4%",
+        "FAIL"
+      ],
+      [
+        "p_dc_w",
+        "<= 5.0 uW",
+        "0.0 uW",
+        "5.0 uW",
+        "+99.4%",
+        "PASS"
+      ],
+      [
+        "min_sat_margin_v",
+        ">= 100.0 mV",
+        "202.2 mV",
+        "102.2 mV",
+        "+102.2%",
+        "PASS"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "4. Cadence ADE L / ViVA Result Graphs & Simulated Waveforms",
+    "level": "2"
+  },
+  {
+    "op": "append",
+    "text": "Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViVA XL and live Spectre PSF data (including multi-corner PVT overlays where simulated)."
+  },
+  {
+    "op": "heading",
+    "text": "Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Authentic waveform graph exported directly from Cadence Virtuoso ADE L / ViVA XL (vb_adel_viva_11_subthreshold_2t_ref.png)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/vb_adel_viva_11_subthreshold_2t_ref.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "Figure 4: Spectre DC Sweep Characteristic",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Measured directly from winning iteration PSF ASCII DC sweep simulation data."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/dc_sweep.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "5. Transistor Operating Points, Headroom & Manufacturability",
+    "level": "2"
+  },
+  {
+    "op": "append",
+    "text": "Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Referred Thermal Noise: N/A nV/sqrt(Hz)"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Device",
+        "Module",
+        "Region",
+        "Id",
+        "gm",
+        "gm/Id",
+        "gm*ro",
+        "Vds - Vdsat",
+        "Status"
+      ],
+      [
+        "M_TOP",
+        "I_CORE",
+        "subthreshold",
+        "0.0 uA",
+        "0.6 uS",
+        "30.2 1/V",
+        "51.3",
+        "935.5 mV",
+        "SAT OK"
+      ],
+      [
+        "M_BOT",
+        "I_CORE",
+        "subthreshold",
+        "0.0 uA",
+        "0.7 uS",
+        "27.9 1/V",
+        "388.2",
+        "202.2 mV",
+        "SAT OK"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Device-by-device saturation margin vs. spec threshold alongside inversion regime (gm/Id) and intrinsic gain (gm*ro)."
+  },
+  {
+    "op": "insert-image",
+    "image_url": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/04_final_benchmark/11_subthreshold_2t_ref/figures/op_headroom.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "6. Winning Device Sizing, Bound Audit & Next Engineering Actions",
+    "level": "2"
+  },
+  {
+    "op": "insert-table",
+    "table_data": [
+      [
+        "Parameter",
+        "Initial",
+        "Winning Final",
+        "Change (%)",
+        "Bounds",
+        "Bound Status"
+      ],
+      [
+        "w_top",
+        "2u",
+        "2.11u",
+        "+5.5%",
+        "[400n, 40u]",
+        "INTERIOR"
+      ],
+      [
+        "l_top",
+        "4u",
+        "10u",
+        "+150.0%",
+        "[500n, 10u]",
+        "NEAR UPPER"
+      ],
+      [
+        "w_bot",
+        "20u",
+        "20u",
+        "+0.0%",
+        "[400n, 80u]",
+        "INTERIOR"
+      ],
+      [
+        "l_bot",
+        "1u",
+        "3.05u",
+        "+205.0%",
+        "[500n, 10u]",
+        "INTERIOR"
+      ]
+    ],
+    "table_header_bold": true
+  },
+  {
+    "op": "heading",
+    "text": "Recommended Engineering Next Actions",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Close nominal hard-spec gap on temp_tc_ppm (achieved 342.3 ppm/C vs. target <= 60 ppm/C).",
+      "Close nominal hard-spec gap on line_reg_mv_v (achieved 26.92 mV/V vs. target <= 15 mV/V).",
+      "Parameter l_top is near its upper bound (10u vs max 10u); expanding this bound may unlock extra margin."
+    ]
+  }
+]

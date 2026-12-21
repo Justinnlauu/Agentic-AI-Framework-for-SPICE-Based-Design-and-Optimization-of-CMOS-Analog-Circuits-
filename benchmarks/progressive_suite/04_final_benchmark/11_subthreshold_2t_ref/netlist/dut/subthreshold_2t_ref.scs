@@ -1,0 +1,7 @@
+// Progressive Suite 11 (Final Benchmark): Subthreshold 2T CMOS Voltage Reference
+// Weak-inversion (W/L) ratio balances CTAT delta-Vth against PTAT V_T*ln(beta1/beta2) for Zero-TC & line stability
+subckt subthreshold_2t_ref (vref vdd vss)
+parameters w_top=2u l_top=4u w_bot=20u l_bot=1u
+    M_TOP (vdd vref vref vss) nch_nat w=w_top l=l_top nf=2 m=1
+    M_BOT (vref vref vss vss) nch_hvt w=w_bot l=l_bot nf=4 m=1
+ends subthreshold_2t_ref

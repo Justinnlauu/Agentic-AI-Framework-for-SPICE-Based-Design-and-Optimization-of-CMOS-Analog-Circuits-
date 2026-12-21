@@ -1,0 +1,10 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 temp_c=27 w_n=12u l_n=1.8u w_p=24u l_p=1.8u r_bias=4.5k
+
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/beta_multiplier.scs"
+include "../tb/tb_beta_multiplier.scs"

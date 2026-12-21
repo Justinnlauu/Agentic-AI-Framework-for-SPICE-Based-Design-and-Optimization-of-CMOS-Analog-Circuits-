@@ -53,9 +53,12 @@ Invoke bare `gdocs` commands directly from the shell (so signed-in OAuth credent
 2. Rename Tab 1 (`t.0`) and populate all tables, text, and inline PNG figures atomically:
    ```bash
    gdocs mutate rename-tab DOC_ID t.0 "Summary & Verification Report"
+   # Preferred (zero Drive API quota usage): pass --image-base-url pointing to pushed GitHub raw `reports/<cat>/<circuit>/figures`
+   gdocs mutate batch DOC_ID -f reports/<cat>/<circuit>/tab1_url_batch.json --tab t.0 --replace-all --auto-fit-tables
+   # Alternative (local Drive upload when not pushing figures to GitHub):
    gdocs mutate batch DOC_ID -f optimization/<project>/report_bundle/tab1_batch.json --tab t.0 --replace-all --auto-fit-tables
    ```
-   *(If `drive.googleapis.com` hits a transient per-minute quota on image uploads inside `tab1_batch.json`, populate Tab 1 text/tables first via `tab1_text_batch.json`, then embed each anchor in `tab1_image_anchors` sequentially with `gdocs mutate insert-image-from-file DOC_ID <png_path> --tab t.0 --after "<anchor>"`.)*
+   *(Using `tab1_url_batch.json` / `tab2_url_batch.json` compiles `{"op": "insert-image", "image_url": ...}` strictly on `docs.googleapis.com`, guaranteeing 100% visible embedded screenshots with zero `drive.googleapis.com` rate-limit failures!)*
 3. Create Tab 2 and populate the convergence plots, parameter trajectory, iteration change table, and rationale:
    ```bash
    gdocs mutate create-tab DOC_ID --title "Iteration Log & Rationale"

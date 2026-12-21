@@ -1,0 +1,15 @@
+// Testbench: 4T Cascode Current Mirror (DC OP + Output Compliance Sweep + AC Rout)
+V_VDD (vdd 0) vsource dc=1.2 type=dc
+V_VSS (vss 0) vsource dc=0 type=dc
+I_REF (vdd in_node) isource dc=i_ref_val type=dc
+V_CAS (vcas 0) vsource dc=v_cas type=dc
+V_OUT (out_node 0) vsource dc=v_out_bias mag=1 type=dc
+I_MIRROR (in_node out_node vcas vss) cascode_mirror w_unit=w_unit l_mir=l_mir l_cas=l_cas nf_ref=nf_ref nf_out=nf_out
+
+simulatorOptions options reltol=1e-4 vabstol=1e-6 iabstol=1e-12 temp=temp_c tnom=27
+dcOp dc write="spectre.dc" maxiters=150 maxsteps=10000 annotate=status
+dcOpInfo info what=oppoint where=rawfile
+dcSweep dc param=v_out_bias start=0.05 stop=1.20 step=0.01 annotate=status
+ac_zout ac start=1k stop=10M dec=5 annotate=status
+save in_node out_node V_VDD:p V_OUT:p I_MIRROR.M_REF:oppoint I_MIRROR.M_OUT:oppoint I_MIRROR.M_CAS_REF:oppoint I_MIRROR.M_CAS_OUT:oppoint
+saveOptions options save=selected

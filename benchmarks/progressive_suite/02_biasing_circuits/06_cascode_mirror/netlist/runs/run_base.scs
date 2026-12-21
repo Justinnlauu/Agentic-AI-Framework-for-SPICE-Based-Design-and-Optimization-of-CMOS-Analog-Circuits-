@@ -1,0 +1,10 @@
+simulator lang=spectre
+global 0
+
+parameters i_ref_val=50u v_out_bias=0.80 v_cas=0.78 temp_c=27 w_unit=2u l_mir=350n l_cas=250n nf_ref=4 nf_out=4
+
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/cascode_mirror.scs"
+include "../tb/tb_cascode_mirror.scs"

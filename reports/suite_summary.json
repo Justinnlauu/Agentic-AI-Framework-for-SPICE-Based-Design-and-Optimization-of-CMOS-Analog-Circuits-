@@ -1,0 +1,206 @@
+[
+  {
+    "category": "01_elementary_stages",
+    "cat_title": "01 \u00b7 Elementary Stages",
+    "key": "01_diode_load",
+    "label": "Diode-Load Common-Source",
+    "modular": false,
+    "virtuoso_cells": [
+      "c01_diode_load"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 12,
+    "best_svs": 0.0,
+    "passed": true,
+    "min_vds_mv": 60.7,
+    "key_metrics_str": "Av=10.44 dB, UGBW=285.46 MHz, BW=89.96 MHz, P=50.40 uW",
+    "n_figures": 7
+  },
+  {
+    "category": "01_elementary_stages",
+    "cat_title": "01 \u00b7 Elementary Stages",
+    "key": "02_common_source",
+    "label": "Common-Source Amplifier",
+    "modular": false,
+    "virtuoso_cells": [
+      "c02_common_source"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 6,
+    "best_svs": 0.0,
+    "passed": true,
+    "min_vds_mv": 323.3,
+    "key_metrics_str": "Av=22.63 dB, UGBW=477.44 MHz, BW=35.35 MHz, P=243.27 uW",
+    "n_figures": 7
+  },
+  {
+    "category": "01_elementary_stages",
+    "cat_title": "01 \u00b7 Elementary Stages",
+    "key": "03_source_follower",
+    "label": "Source Follower Buffer",
+    "modular": false,
+    "virtuoso_cells": [
+      "c03_source_follower"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 1,
+    "best_svs": 0.0,
+    "passed": true,
+    "min_vds_mv": 358.0,
+    "key_metrics_str": "Av=-1.41 dB, BW=2426.84 MHz, P=307.39 uW",
+    "n_figures": 6
+  },
+  {
+    "category": "01_elementary_stages",
+    "cat_title": "01 \u00b7 Elementary Stages",
+    "key": "04_common_gate",
+    "label": "Common-Gate Amplifier",
+    "modular": false,
+    "virtuoso_cells": [
+      "c04_common_gate"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 4,
+    "best_svs": 0.0,
+    "passed": true,
+    "min_vds_mv": 191.6,
+    "key_metrics_str": "Av=26.88 dB, UGBW=1226.66 MHz, BW=55.61 MHz, P=209.21 uW",
+    "n_figures": 7
+  },
+  {
+    "category": "02_biasing_circuits",
+    "cat_title": "02 \u00b7 Biasing Circuits",
+    "key": "05_current_mirror",
+    "label": "2T Current Mirror",
+    "modular": false,
+    "virtuoso_cells": [
+      "c05_current_mirror"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 10,
+    "best_svs": 0.0,
+    "passed": true,
+    "min_vds_mv": 324.4,
+    "key_metrics_str": "Err=1.25 %, Rout=152.79 kOhm, Vmin=0.30 V, Iref=50.00 uA, P=120.75 uW",
+    "n_figures": 8
+  },
+  {
+    "category": "02_biasing_circuits",
+    "cat_title": "02 \u00b7 Biasing Circuits",
+    "key": "06_cascode_mirror",
+    "label": "4T Cascode Current Mirror",
+    "modular": false,
+    "virtuoso_cells": [
+      "c06_cascode_mirror"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 6,
+    "best_svs": 0.0,
+    "passed": true,
+    "min_vds_mv": 70.7,
+    "key_metrics_str": "Err=0.37 %, Rout=2.72 MOhm, Vmin=0.17 V, Iref=50.00 uA, P=120.22 uW",
+    "n_figures": 8
+  },
+  {
+    "category": "02_biasing_circuits",
+    "cat_title": "02 \u00b7 Biasing Circuits",
+    "key": "07_beta_multiplier",
+    "label": "Beta-Multiplier Reference",
+    "modular": false,
+    "virtuoso_cells": [
+      "c07_beta_multiplier"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 18,
+    "best_svs": 0.4477,
+    "passed": false,
+    "min_vds_mv": 291.7,
+    "key_metrics_str": "Iref=18.48 uA, Line=17.37 %/V, P=67.19 uW",
+    "n_figures": 7
+  },
+  {
+    "category": "03_amplifier_topologies",
+    "cat_title": "03 \u00b7 Amplifier Topologies",
+    "key": "08_diff_pair",
+    "label": "Differential Amplifier (5T)",
+    "modular": false,
+    "virtuoso_cells": [
+      "c08_diff_pair"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 5,
+    "best_svs": 0.0,
+    "passed": true,
+    "min_vds_mv": 53.2,
+    "key_metrics_str": "Av=28.12 dB, UGBW=254.41 MHz, BW=10.04 MHz, PM=88.99 deg, P=247.44 uW",
+    "n_figures": 7
+  },
+  {
+    "category": "03_amplifier_topologies",
+    "cat_title": "03 \u00b7 Amplifier Topologies",
+    "key": "09_telescopic_cascode",
+    "label": "Telescopic Cascode Op-Amp (3-Module)",
+    "modular": true,
+    "virtuoso_cells": [
+      "c09_telescopic_top",
+      "c09_telescopic_diff_in",
+      "c09_telescopic_cascode",
+      "c09_telescopic_pmos_load"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 18,
+    "best_svs": 0.0581,
+    "passed": false,
+    "min_vds_mv": 40.5,
+    "key_metrics_str": "Av=51.80 dB, UGBW=213.07 MHz, BW=0.55 MHz, PM=82.11 deg, P=264.57 uW",
+    "n_figures": 10
+  },
+  {
+    "category": "03_amplifier_topologies",
+    "cat_title": "03 \u00b7 Amplifier Topologies",
+    "key": "10_folded_cascode",
+    "label": "Folded-Cascode Op-Amp (3-Module)",
+    "modular": true,
+    "virtuoso_cells": [
+      "c10_folded_top",
+      "c10_folded_diff_in",
+      "c10_folded_fold_cas",
+      "c10_folded_nmos_load"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 18,
+    "best_svs": 0.1494,
+    "passed": false,
+    "min_vds_mv": 44.6,
+    "key_metrics_str": "Av=49.55 dB, UGBW=193.18 MHz, BW=0.64 MHz, PM=85.63 deg, P=652.39 uW",
+    "n_figures": 10
+  },
+  {
+    "category": "04_final_benchmark",
+    "cat_title": "04 \u00b7 Final Benchmark",
+    "key": "11_subthreshold_2t_ref",
+    "label": "Subthreshold 2T Voltage Reference",
+    "modular": false,
+    "virtuoso_cells": [
+      "c11_subthreshold_2t_ref"
+    ],
+    "virtuoso_ok": true,
+    "viva_ok": true,
+    "n_evals": 18,
+    "best_svs": 5.4987,
+    "passed": false,
+    "min_vds_mv": 202.2,
+    "key_metrics_str": "Vref=235.98 mV, TC=342.26 ppm/C, Line=26.92 mV/V, P=29.0 nW",
+    "n_figures": 7
+  }
+]

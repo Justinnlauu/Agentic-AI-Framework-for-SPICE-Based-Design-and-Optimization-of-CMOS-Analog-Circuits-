@@ -249,6 +249,68 @@ class PhysicsGuidedOptimizer:
                         "gain_db",
                     ))
 
+        # 3. Diode-loaded CS gain skill: Av = sqrt((mu_n*(W/L)_in) / (mu_p*(W/L)_ld))
+        if "gain_db" in failed and "w_in" in pmap and "w_ld" in pmap and "l_ld" in pmap:
+            cand_dl = dict(base_params)
+            cand_dl["w_in"] = snap_value(base_params["w_in"] * 1.35, pmap["w_in"])
+            cand_dl["l_ld"] = snap_value(base_params["l_ld"] * 1.35, pmap["l_ld"])
+            moves.append((
+                snap_params(cand_dl, self.spec.parameters),
+                "Diode-load skill: widen w_in and lengthen l_ld together to raise sqrt((W/L)_in/(W/L)_ld) gain",
+                "gain_db",
+            ))
+
+        # 4. Beta-multiplier current & line-sensitivity skill: I_ref ~ 1 / (R_bias^2 * beta_n)
+        if "i_ref_err_pct" in failed and "r_bias" in pmap:
+            i_act = digest.metrics.get("i_ref_a")
+            i_tgt = max(float(self.spec.i_ref_a), 1e-12)
+            if i_act is not None and i_act > 1e-12:
+                r_scale = max(0.55, min(1.85, math.sqrt(float(i_act) / i_tgt)))
+                cand_rb = dict(base_params)
+                cand_rb["r_bias"] = snap_value(base_params["r_bias"] * r_scale, pmap["r_bias"])
+                moves.append((
+                    snap_params(cand_rb, self.spec.parameters),
+                    f"Beta-multiplier skill: scale r_bias by {r_scale:.2f}x (I_ref={i_act*1e6:.1f}uA vs {i_tgt*1e6:.1f}uA)",
+                    "i_ref_err_pct",
+                ))
+        if "line_sens_pct_v" in failed and "l_n" in pmap and "l_p" in pmap:
+            cand_ln = dict(base_params)
+            cand_ln["l_n"] = snap_value(base_params["l_n"] * 1.35, pmap["l_n"])
+            cand_ln["l_p"] = snap_value(base_params["l_p"] * 1.35, pmap["l_p"])
+            moves.append((
+                snap_params(cand_ln, self.spec.parameters),
+                "Beta-multiplier skill: co-lengthen (l_n, l_p) by 1.35x to boost ro and cut supply line sensitivity",
+                "line_sens_pct_v",
+            ))
+
+        # 5. Subthreshold 2T voltage reference skill: weak-inversion (W/L) ratio Zero-TC + long-L line stability
+        if "line_reg_mv_v" in failed and "l_top" in pmap and "l_bot" in pmap:
+            cand_2l = dict(base_params)
+            cand_2l["l_top"] = snap_value(base_params["l_top"] * 1.45, pmap["l_top"])
+            cand_2l["l_bot"] = snap_value(base_params["l_bot"] * 1.45, pmap["l_bot"])
+            moves.append((
+                snap_params(cand_2l, self.spec.parameters),
+                "Subthreshold 2T skill: co-lengthen (l_top, l_bot) by 1.45x at fixed ratio to suppress DIBL line sensitivity",
+                "line_reg_mv_v",
+            ))
+        if ("temp_tc_ppm" in failed or "v_ref_v" in failed) and "w_top" in pmap and "w_bot" in pmap:
+            for mult, label in ((1.65, "raise"), (0.60, "lower"), (1.25, "fine-raise"), (0.80, "fine-lower")):
+                cand_tc = dict(base_params)
+                cand_tc["w_top"] = snap_value(base_params["w_top"] * mult, pmap["w_top"])
+                moves.append((
+                    snap_params(cand_tc, self.spec.parameters),
+                    f"Subthreshold 2T Zero-TC skill: {label} weak-inversion (W/L)_top/(W/L)_bot ratio ({mult:.2f}x) to cancel CTAT/PTAT slope",
+                    "temp_tc_ppm",
+                ))
+            for mult, label in ((1.65, "widen"), (0.60, "narrow")):
+                cand_tb = dict(base_params)
+                cand_tb["w_bot"] = snap_value(base_params["w_bot"] * mult, pmap["w_bot"])
+                moves.append((
+                    snap_params(cand_tb, self.spec.parameters),
+                    f"Subthreshold 2T Zero-TC skill: {label} w_bot ({mult:.2f}x) to shift PTAT log-ratio term toward Zero-TC",
+                    "temp_tc_ppm",
+                ))
+
         return moves
 
     def _propose_matching_moves(

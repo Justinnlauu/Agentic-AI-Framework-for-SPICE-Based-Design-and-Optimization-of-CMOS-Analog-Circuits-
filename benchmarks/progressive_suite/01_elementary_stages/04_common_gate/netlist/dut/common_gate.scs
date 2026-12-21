@@ -1,0 +1,6 @@
+// Progressive Suite 04: Common-Gate Amplifier with Active PMOS Load
+subckt common_gate (vin vout vbg vbp vdd vss)
+parameters w_cg=14u l_cg=150n w_ld=16u l_ld=250n
+    MN_CG (vout vbg vin vss) nch w=w_cg l=l_cg nf=4 m=1
+    MP_LOAD (vout vbp vdd vdd) pch w=w_ld l=l_ld nf=4 m=1
+ends common_gate

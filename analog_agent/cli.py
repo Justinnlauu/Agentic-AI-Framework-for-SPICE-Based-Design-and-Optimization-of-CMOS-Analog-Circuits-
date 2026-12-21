@@ -1010,6 +1010,7 @@ def _cmd_circuit_report(args: argparse.Namespace) -> int:
         corner_rows=corner_rows,
         corner_raw_dirs=corner_raw_dirs or None,
         raw_dir_override=args.raw_dir,
+        image_base_url=args.image_base_url,
     )
     out: dict[str, Any] = {"manifest": manifest}
     if args.publish_gdocs:
@@ -1284,6 +1285,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--corners-json", default=None, help="Optional JSON list of corner verification rows.")
     sp.add_argument("--corner-raw-dir", action="append", default=[], help="Repeatable LABEL=PATH pairs for multi-corner PVT Bode overlay (e.g. 'tt/+aps=dir1').")
     sp.add_argument("--raw-dir", default=None, help="Optional explicit PSF raw directory for waveform plotting.")
+    sp.add_argument("--image-base-url", default=None, help="Optional public HTTPS base URL for `figures/` to emit pure-Docs URL image batches (bypasses Drive upload quotas).")
     sp.add_argument("--publish-gdocs", action="store_true", help="Publish Tab 1, Tab 2, and all PNG figures directly to Google Docs via `gdocs`.")
     sp.set_defaults(func=_cmd_circuit_report)
 

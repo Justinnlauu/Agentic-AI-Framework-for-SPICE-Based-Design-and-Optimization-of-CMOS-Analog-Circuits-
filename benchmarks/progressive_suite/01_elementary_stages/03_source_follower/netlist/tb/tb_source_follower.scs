@@ -1,0 +1,14 @@
+// Testbench: Source Follower Buffer (DC OP + AC Gain/BW + Output Impedance)
+V_VDD (vdd 0) vsource dc=vdd_val type=dc
+V_VSS (vss 0) vsource dc=0 type=dc
+V_IN (vin 0) vsource dc=v_in_cm mag=1 type=dc
+V_BN (vbn 0) vsource dc=v_bn type=dc
+C_LOAD (vout 0) capacitor c=c_load
+I_DUT (vin vout vbn vdd vss) source_follower w_sf=w_sf l_sf=l_sf w_bias=w_bias l_bias=l_bias
+
+simulatorOptions options reltol=1e-4 vabstol=1e-6 iabstol=1e-12 temp=temp_c tnom=27
+dcOp dc write="spectre.dc" maxiters=150 maxsteps=10000 annotate=status
+dcOpInfo info what=oppoint where=rawfile
+ac ac start=1k stop=50G dec=20 annotate=status
+save vin vout V_VDD:p I_DUT.MN_SF:oppoint I_DUT.MN_BIAS:oppoint
+saveOptions options save=selected

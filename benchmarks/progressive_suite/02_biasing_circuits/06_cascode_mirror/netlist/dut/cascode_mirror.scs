@@ -1,0 +1,8 @@
+// Progressive Suite 06: 4T High-Rout Cascode NMOS Current Mirror
+subckt cascode_mirror (in_node out_node vcas vss)
+parameters w_unit=2u l_mir=350n l_cas=250n nf_ref=4 nf_out=4
+    M_CAS_REF (in_node vcas n_ref vss) nch w=w_unit*nf_ref l=l_cas nf=nf_ref m=1
+    M_REF (n_ref in_node vss vss) nch w=w_unit*nf_ref l=l_mir nf=nf_ref m=1
+    M_CAS_OUT (out_node vcas n_out vss) nch w=w_unit*nf_out l=l_cas nf=nf_out m=1
+    M_OUT (n_out in_node vss vss) nch w=w_unit*nf_out l=l_mir nf=nf_out m=1
+ends cascode_mirror

@@ -1,0 +1,119 @@
+project_name: suite_06_cascode_mirror
+circuit_type: current_mirror_cascode
+tier: tier1
+tunable_dim_d: 5
+nominal_only: true
+polarity: nmos
+vdd_v: 1.2
+i_ref_a: 5.0e-05
+target_ratio: 1.0
+v_out_nom_v: 0.8
+v_cas_bias_v: 0.78
+temp_c: 27.0
+compliance_tol_pct: 5.0
+dut_netlist: netlist/dut/cascode_mirror.scs
+tb_netlists:
+- netlist/tb/tb_cascode_mirror.scs
+run_netlist: netlist/runs/run_base.scs
+testbench_vars:
+  i_ref_val: 5.0e-05
+  v_out_bias: 0.8
+  temp_c: 27.0
+device_roles:
+- inst: M_REF
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: Bottom reference mirror
+- inst: M_OUT
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: Bottom output mirror
+- inst: M_CAS_REF
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: Reference cascode shield
+- inst: M_CAS_OUT
+  expected_region: saturation
+  min_sat_margin_v: 0.045
+  role_note: Output cascode shield
+parameters:
+- name: w_unit
+  min_val: 5.0e-07
+  max_val: 1.0e-05
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_REF:wf
+  - M_OUT:wf
+- name: l_mir
+  min_val: 1.2e-07
+  max_val: 1.5e-06
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_REF:l
+  - M_OUT:l
+- name: l_cas
+  min_val: 1.0e-07
+  max_val: 1.0e-06
+  grid: 5.0e-09
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_CAS_REF:l
+  - M_CAS_OUT:l
+- name: v_cas
+  min_val: 0.55
+  max_val: 1.05
+  grid: 0.005
+  kind: float
+  unit: V
+  cdf_targets: []
+- name: nf_out
+  min_val: 2
+  max_val: 8
+  grid: 1
+  kind: int
+  unit: ''
+  cdf_targets:
+  - M_OUT:nf
+  - M_CAS_OUT:nf
+constraints:
+- metric: ratio_error_pct
+  op: <=
+  target: 1.5
+  weight: 3.0
+  hard: true
+  unit: '%'
+  category: ratio_error
+- metric: r_out_dc_ohm
+  op: '>='
+  target: 1000000.0
+  weight: 2.0
+  hard: true
+  unit: Ohm
+  category: output_resistance
+- metric: v_out_min_v
+  op: <=
+  target: 0.55
+  weight: 2.0
+  hard: true
+  unit: V
+  category: compliance_voltage
+- metric: min_sat_margin_v
+  op: '>='
+  target: 0.045
+  weight: 3.0
+  hard: true
+  unit: V
+  category: min_sat_margin
+objective_metric: r_out_dc_ohm
+objective_sense: max
+initial_params:
+  w_unit: 2.0e-06
+  l_mir: 3.5e-07
+  l_cas: 2.5e-07
+  v_cas: 0.78
+  nf_out: 4

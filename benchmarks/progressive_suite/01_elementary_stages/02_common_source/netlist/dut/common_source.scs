@@ -1,0 +1,7 @@
+// Curated DUT subcircuit: Active-load CMOS common-source amplifier (Tier 1 benchmark)
+// MOS terminal order: D G S B (drain gate source bulk/body)
+subckt common_source (vin vout vbp vdd vss)
+parameters w_in=8u l_in=180n w_load=16u l_load=180n
+    MN_IN (vout vin vss vss) nch w=w_in l=l_in nf=4 m=1
+    MP_LOAD (vout vbp vdd vdd) pch w=w_load l=l_load nf=4 m=1
+ends common_source

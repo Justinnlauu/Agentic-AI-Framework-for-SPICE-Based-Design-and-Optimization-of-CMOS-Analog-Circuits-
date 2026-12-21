@@ -5,8 +5,9 @@ This Final Year Project (FYP) is a closed-loop AI framework for automated CMOS a
 
 ## Current Project Status
 - **Working:**
-  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `report`, `signoff`, `baseline`, `campaign`, `analyze-campaign`, `synthesize-init`, `eval-skills`, `benchmark-scorecard`, `backannotate`).
-  - **11 Modular CMOS Analog Skills (`skills/analog-*`)** — including 5 newly added executable domain skills (`analog-gm-id-design`, `analog-stability-compensation`, `analog-bandgap-reference`, `analog-noise-matching`, `analog-campaign-benchmark`) backed by first-principles Python engines (`gm_id.py`, `stability.py`, `bandgap.py`, `noise_mismatch.py`) and audited via `analog-agent eval-skills` (**96.8 / 100** mean overall quality score; **99.4 / 100** contract score; 0 broken links).
+  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `build-modular`, `circuit-report`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `report`, `signoff`, `baseline`, `campaign`, `analyze-campaign`, `synthesize-init`, `eval-skills`, `benchmark-scorecard`, `backannotate`).
+  - **13 Modular CMOS Analog Skills (`skills/analog-*`)** — including `analog-gm-id-design`, `analog-stability-compensation`, `analog-bandgap-reference`, `analog-noise-matching`, `analog-campaign-benchmark`, `analog-hierarchical-modular`, and `analog-gdocs-report`, audited via `analog-agent eval-skills` (**97.6 / 100** mean overall quality score; **99.5 / 100** contract score; 0 broken links).
+  - **10+1 Progressive Analog Test Suite (`benchmarks/progressive_suite/`) & Repo-Accessible Reports (`reports/README.md`)** — organized cleanly into 4 progressive categories (`01_elementary_stages`, `02_biasing_circuits`, `03_amplifier_topologies` with 3-module hierarchical Telescopic & Folded-Cascode Op-Amps, and `04_final_benchmark` Subthreshold 2T Voltage Reference), mirroring the Cadence host directory tree and Virtuoso Library Manager categories (`analog_suite_10`). Every circuit report includes per-module pure-canvas Virtuoso schematic PNGs, live Cadence ADE L / ViVA result graphs, MOSFET headroom dashboards, Tab 2 iteration logs, and a standalone interactive 2-tab HTML report.
   - Curated 3-tier nominal benchmark suite (`benchmarks/tier1/`–`tier3/`, 8 circuits total, $D \in [4, 12]$) with textbook reference baselines ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$), explicit nominal constraints, compact offline physics models (`analog_agent/circuits/physics_models.py`), and lint-clean `.scs` decks.
   - Hands-free EDA/SPICE bridge: live PDK CDF discovery, grid snapping, deterministic Spectre deck rendering + batch execution, parallel sensitivity probing, CDF back-annotation, and `TopologySchematicBuilder`.
   - Universal PSF ASCII analyzer (`DC OP`, `DC sweep`, `AC/STB` including `ac_gain_margin_db` & `ac_f_peak_hz`, `transient/eye`, `noise`, SVS, Total Active Gate Area $\sum W \cdot L$, Min Saturation Margin in mV, Pelgrom mismatch & thermal noise estimator, structured failure diagnostics, Pareto conflict detector, and $g_m/I_D$ physics guidance).
@@ -43,13 +44,17 @@ Reproducible results across all **8 Tier 1–3 circuits** (`10` trials/circuit �
 │   │   ├── pdk.py                         # Live PDK CDF introspection & legal grid snapping
 │   │   ├── runner.py                      # Spectre deck rendering, eval, sensitivity, optimize
 │   │   ├── backannotate.py                # Generic MOS + passive Virtuoso CDF back-annotation
-│   │   └── topology_builder.py            # Vertical-hierarchy Virtuoso schematic SKILL builder
+│   │   ├── topology_builder.py            # Vertical-hierarchy Virtuoso schematic SKILL builder
+│   │   ├── modular_builder.py             # Hierarchical multi-module Virtuoso + Spectre builder
+│   │   ├── suite_builders.py              # 10+1 progressive suite Virtuoso builders + Library categories
+│   │   └── viva_capture.py                # Pure-canvas hiExportImage + live ADE L / ViVA graph exporter
 │   ├── analysis/
 │   │   ├── metrics.py                     # Universal PSF extractors, SVS, health, Pareto & gm/Id guidance
 │   │   ├── gm_id.py                       # First-principles gm/Id initial-point synthesis engine
 │   │   ├── stability.py                   # Feedback stability, Miller Rz/Cc, cascode & TIA peaking advisor
 │   │   ├── bandgap.py                     # Sub-1V Banba BGR analytical trim & TC/PSRR advisor
 │   │   ├── noise_mismatch.py              # Pelgrom mismatch, thermal/1f noise & area-FoM analyzer
+│   │   ├── circuit_report.py              # 2-tab Markdown/HTML/Google Docs reporter & headroom/Bode/trajectory plots
 │   │   ├── report.py                      # AnalogBenchScore, Cliff's delta, Markdown/LaTeX tables & plots
 │   │   └── skill_eval.py                  # Automated skill contract audit & paired A/B circuit evaluator
 │   ├── optimizer/
@@ -61,8 +66,9 @@ Reproducible results across all **8 Tier 1–3 circuits** (`10` trials/circuit �
 │   └── circuits/
 │       ├── current_mirror.py              # Tier-1 reference circuit (2T & Cascode Mirror)
 │       └── physics_models.py              # Compact offline physics models across all 8 Tier 1–3 circuits
-├── benchmarks/                            # Versioned Tier 1–3 circuit specs, .scs TBs & RESULTS/SKILL_EVALUATION.md
-├── skills/                                # 11 modular `analog-*` agent skills + bridge refs
+├── benchmarks/                            # Tier 1–3 + Progressive 10+1 circuit specs, .scs TBs & RESULTS/LIVE_VERIFICATION.md
+├── reports/                               # Repo-accessible circuit verification reports (README.md, HTML, figures, ADE L/ViVA PNGs)
+├── skills/                                # 13 modular `analog-*` agent skills + bridge refs
 ├── tests/                                 # Offline FYP unit tests (pytest)
 ├── src/virtuoso_bridge/                   # Vendored Cadence Virtuoso / Spectre transport backend
 └── optimization/                          # Gitignored live Spectre workspaces & raw PSF runs

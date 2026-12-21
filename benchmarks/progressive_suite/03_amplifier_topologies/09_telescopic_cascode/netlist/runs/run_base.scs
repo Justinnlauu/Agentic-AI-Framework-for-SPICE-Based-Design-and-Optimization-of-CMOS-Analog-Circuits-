@@ -1,0 +1,11 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 v_in_cm=0.55 c_load=1.5p temp_c=27 w_in=16u l_in=180n w_ncas=16u w_pload=14u l_pload=250n w_pcas=14u w_tail=18u v_bn=0.52 v_bncas=0.78 v_bpcas=0.45 v_bp=0.68
+
+// Fallback placeholder models (replace via discover-pdk / export-and-split for live PDK runs)
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/telescopic_ota.scs"
+include "../tb/tb_telescopic_ota.scs"

@@ -1,0 +1,11 @@
+simulator lang=spectre
+global 0
+
+parameters vdd_val=1.2 v_in_cm=0.6 c_load=2p temp_c=27 w_in=14u l_in=180n w_tail=16u w_pfold=20u w_pcas=16u w_ncas=12u w_nmir=12u l_mir=250n v_bn=0.52 v_bpfold=0.65 v_bpcas=0.4 v_bncas=0.68
+
+// Fallback placeholder models (replace via discover-pdk / export-and-split for live PDK runs)
+model nch bsim4 type=n
+model pch bsim4 type=p
+
+include "../dut/folded_cascode_ota.scs"
+include "../tb/tb_folded_cascode_ota.scs"
