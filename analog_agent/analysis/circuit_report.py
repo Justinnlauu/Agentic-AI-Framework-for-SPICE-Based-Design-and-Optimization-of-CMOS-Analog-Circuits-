@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from analog_agent.analysis.metrics import extract_ac_bode, find_first_psf_file
+from analog_agent.analysis.holistic_health import evaluate_holistic_health
 from analog_agent.analysis.noise_mismatch import analyze_noise_and_matching
 from analog_agent.bridge.modular_builder import (
     HierarchicalCircuitPlan,
@@ -98,6 +99,8 @@ def _fmt_metric_val(val: float | None, unit: str = "") -> str:
             return f"{val / 1e3:.2f} kHz"
         return f"{val:.1f} Hz"
     if u == "W":
+        if abs(val) < 1e-6:
+            return f"{val * 1e9:.2f} nW"
         if abs(val) < 1e-3:
             return f"{val * 1e6:.1f} uW"
         return f"{val * 1e3:.3f} mW"
@@ -815,6 +818,13 @@ def render_tab1_summary_md(
         f"| Total Active Gate Area (W*L) | {dig.total_gate_area_um2:.2f} um^2 |" if (dig and dig.total_gate_area_um2 is not None) else "| Total Active Gate Area | N/A |",
         f"| Multi-Corner PVT Verification | {corner_summary} |",
     ]
+    if best_rec and dig:
+        hh = evaluate_holistic_health(spec, best_rec.params, dig, signoff=signoff_info)
+        lines.append(
+            f"| Holistic Design Health Score (DHS) | **{hh['dhs_score']:.1f} / 100 (Grade {hh['grade']})** "
+            f"— Headroom {hh['headroom_score']:.0f}, Area {hh['area_compactness_score']:.0f}, "
+            f"Power {hh['power_fom_score']:.0f}, Bounds {hh['bound_centering_score']:.0f} |"
+        )
     if signoff_info and signoff_info.get("retention_rate") is not None:
         lines.append(f"| Post-Signoff +/-5% Width Sensitivity Retention | {float(signoff_info['retention_rate']) * 100.0:.0f}% |")
     for fom_name, fom_val in _compute_analog_foms(spec, dig):
@@ -854,8 +864,9 @@ def render_tab1_summary_md(
         io_str = f"{', '.join(blk.inputs) or '—'} -> {', '.join(blk.outputs) or '—'}"
         mtxs = tx_by_mod.get(blk.inst_name, [])
         if mtxs:
-            max_id_ua = max(abs(t.id_a) * 1e6 for t in mtxs if t.id_a is not None) if any(t.id_a is not None for t in mtxs) else 0.0
-            mod_bias = f"{len(mtxs)} MOS (max Id = {max_id_ua:.1f} uA)"
+            max_id_a = max((abs(t.id_a) for t in mtxs if t.id_a is not None), default=0.0)
+            id_lbl = f"{max_id_a*1e9:.2f} nA" if max_id_a < 1e-6 else f"{max_id_a*1e6:.1f} uA"
+            mod_bias = f"{len(mtxs)} MOS (max Id = {id_lbl})"
         else:
             mod_bias = f"Passive ({len(blk.devices)} elems)"
         lines.append(f"| `{blk.inst_name}` | {blk.title} | `{blk.role}` | {', '.join(blk.devices)} | {io_str} | {mod_bias} |")
@@ -960,7 +971,12 @@ def render_tab1_summary_md(
         sat_target_v = next((float(c.target) for c in spec.constraints if c.metric == "min_sat_margin_v"), 0.04)
         for t in dig.transistors:
             mod_name = _attribute_transistor_to_module(t.inst, plan)
-            id_s = f"{abs(t.id_a)*1e6:.1f} uA" if t.id_a is not None else "—"
+            if t.id_a is None:
+                id_s = "—"
+            elif abs(t.id_a) < 1e-6:
+                id_s = f"{abs(t.id_a)*1e9:.2f} nA"
+            else:
+                id_s = f"{abs(t.id_a)*1e6:.1f} uA"
             gm_s = f"{t.gm_s*1e6:.1f} uS" if t.gm_s is not None else "—"
             mg_s = f"{t.sat_margin_v*1e3:.1f} mV" if t.sat_margin_v is not None else "—"
             gmid_s = f"{t.gm_over_id:.1f} 1/V" if t.gm_over_id is not None else "—"
@@ -1446,7 +1462,11 @@ def generate_circuit_report_bundle(
     best_rec = ledger.get_best_record()
 
     signoff_info: dict[str, Any] | None = None
-    for cand_sf in (proj / "nominal_signoff.json", proj / "project" / "nominal_signoff.json"):
+    for cand_sf in (
+        proj / "preview" / "data" / "nominal_signoff.json",
+        proj / "nominal_signoff.json",
+        proj / "project" / "nominal_signoff.json",
+    ):
         if cand_sf.is_file():
             try:
                 loaded_sf = json.loads(cand_sf.read_text(encoding="utf-8"))

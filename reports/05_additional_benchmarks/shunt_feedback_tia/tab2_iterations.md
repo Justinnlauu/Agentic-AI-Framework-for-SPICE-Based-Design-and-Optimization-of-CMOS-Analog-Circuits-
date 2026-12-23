@@ -1,6 +1,6 @@
 # tier3_shunt_feedback_tia — Iteration Log & Engineering Rationale
 
-Total Optimization Iterations: 18 | Accepted Improvements: 13 (72%) | Post-Signoff Probes: 2 | Best Iteration: #20 (SVS = 0.0000)
+Total Optimization Iterations: 18 | Accepted Improvements: 13 (72%) | Post-Signoff Probes: 2 | Best Iteration: #18 (SVS = 0.0000)
 
 ## 1. Convergence & Parameter Evolution Overview
 

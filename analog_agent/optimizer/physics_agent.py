@@ -8,7 +8,13 @@ import time
 from typing import Any, Callable, Mapping
 
 from analog_agent.analysis.bandgap import propose_bandgap_moves
+from analog_agent.analysis.cmos_references import propose_cmos_reference_moves
 from analog_agent.analysis.gm_id import synthesize_gm_id_initial_params
+from analog_agent.analysis.holistic_health import (
+    evaluate_holistic_health,
+    holistic_utility_tiebreaker,
+    propose_holistic_drawback_polish_moves,
+)
 from analog_agent.analysis.metrics import generate_physics_guidance
 from analog_agent.analysis.stability import propose_stability_compensation_moves
 from analog_agent.bridge.pdk import format_eng, snap_params, snap_value
@@ -53,9 +59,11 @@ class PhysicsGuidedOptimizer:
         use_pareto_guard: bool = True,
         use_stability_skill: bool = True,
         use_bandgap_skill: bool = True,
+        use_cmos_ref_skill: bool = True,
         use_matching_skill: bool = True,
         use_secant_sensitivity: bool = True,
         use_gm_id_init: bool = False,
+        use_holistic_polish: bool = True,
         fom_polish_steps: int = 0,
         stop_on_nominal_signoff: bool = True,
         run_post_signoff_sensitivity: bool = True,
@@ -68,9 +76,11 @@ class PhysicsGuidedOptimizer:
         self.use_pareto_guard = use_pareto_guard
         self.use_stability_skill = use_stability_skill
         self.use_bandgap_skill = use_bandgap_skill
+        self.use_cmos_ref_skill = use_cmos_ref_skill
         self.use_matching_skill = use_matching_skill
         self.use_secant_sensitivity = use_secant_sensitivity
         self.use_gm_id_init = use_gm_id_init
+        self.use_holistic_polish = use_holistic_polish
         self.fom_polish_steps = max(0, int(fom_polish_steps))
         self.stop_on_nominal_signoff = stop_on_nominal_signoff
         self.run_post_signoff_sensitivity = run_post_signoff_sensitivity
@@ -438,10 +448,22 @@ class PhysicsGuidedOptimizer:
     def _propose_fom_polish_candidate(
         self,
         base_params: Mapping[str, float],
+        base_digest: AnalysisDigest | None,
         history_cache: list[IterationRecord],
         step_frac: float,
     ) -> tuple[dict[str, float], str, str] | None:
-        """Propose an area-/power-efficient FoM polish move once nominal specs are already satisfied."""
+        """Propose an area-/headroom-/power-efficient holistic polish move once nominal specs are satisfied."""
+        if self.use_holistic_polish and base_digest is not None:
+            for cand, rat, t_m in propose_holistic_drawback_polish_moves(
+                base_digest, self.spec, base_params, step_frac=min(step_frac, 0.18)
+            ):
+                if cand == base_params:
+                    continue
+                if self.use_ledger_memory and self.ledger.is_redundant_proposal(cand, records=history_cache)[0]:
+                    continue
+                if self.use_ledger_memory and self._would_oscillate(cand, history_cache):
+                    continue
+                return (cand, rat, t_m)
         obj_m = self.spec.fom_definition.metric if self.spec.fom_definition else self.spec.objective_metric
         obj_sense = self.spec.fom_definition.sense if self.spec.fom_definition else self.spec.objective_sense
         # Prioritize power- and area-sensitive knobs to push FoM/Area Pareto frontier
@@ -532,9 +554,9 @@ class PhysicsGuidedOptimizer:
             chosen_rationale = ""
             chosen_target = self.spec.objective_metric
 
-            # Post-feasibility FoM/Area Pareto polish when enabled
+            # Post-feasibility FoM/Area/Headroom Pareto polish when enabled
             if signoff_ready and polish_used < self.fom_polish_steps:
-                polish_move = self._propose_fom_polish_candidate(base_params, history_cache, step_frac)
+                polish_move = self._propose_fom_polish_candidate(base_params, base_digest, history_cache, step_frac)
                 if polish_move is not None:
                     chosen_params, chosen_rationale, chosen_target = polish_move
                     polish_used += 1
@@ -568,6 +590,10 @@ class PhysicsGuidedOptimizer:
                 skill_moves: list[tuple[dict[str, float], str, str]] = []
                 if self.use_matching_skill:
                     skill_moves.extend(self._propose_matching_moves(base_digest, base_params))
+                if self.use_cmos_ref_skill:
+                    skill_moves.extend(
+                        propose_cmos_reference_moves(base_digest, self.spec, base_params, step_frac=step_frac)
+                    )
                 skill_moves.extend(
                     self._propose_coupled_bias_and_gain_moves(base_digest, base_params, step_frac)
                 )
@@ -702,7 +728,17 @@ class PhysicsGuidedOptimizer:
             history_cache.append(rec)
             evals_used += 1
 
-            if rec.is_best:
+            holistic_upgrade = bool(
+                self.use_holistic_polish
+                and self.fom_polish_steps > 0
+                and signoff_ready
+                and rec.digest is not None
+                and best_rec.digest is not None
+                and is_nominal_signoff_met(rec.digest, self.spec)
+                and holistic_utility_tiebreaker(self.spec, rec.params, rec.digest)
+                < holistic_utility_tiebreaker(self.spec, best_rec.params, best_rec.digest) - 0.15
+            )
+            if rec.is_best or holistic_upgrade:
                 best_rec = rec
                 stale_steps = 0
             else:
@@ -734,6 +770,8 @@ class PhysicsGuidedOptimizer:
             self.ledger.save_nominal_signoff(signoff_res)
 
         converged = bool(best_rec.digest is not None and is_nominal_signoff_met(best_rec.digest, self.spec))
+        signoff_dict = signoff_res.model_dump(mode="json") if signoff_res else None
+        health = evaluate_holistic_health(self.spec, best_rec.params, best_rec.digest, signoff=signoff_dict)
         return {
             "converged": converged,
             "evals_used": evals_used,
@@ -741,5 +779,6 @@ class PhysicsGuidedOptimizer:
             "best_svs": best_rec.svs,
             "best_params": dict(best_rec.params),
             "best_digest": best_rec.digest,
-            "signoff": signoff_res.model_dump(mode="json") if signoff_res else None,
+            "signoff": signoff_dict,
+            "holistic_health": health,
         }

@@ -8,7 +8,10 @@
   "virtuoso_library": "analog_suite_10",
   "virtuoso_category": "02_Biasing_Circuits",
   "virtuoso_cells": [
-    "c07_beta_multiplier"
+    "c07_bm_top",
+    "c07_bm_ws_bias",
+    "c07_bm_bm_core",
+    "c07_bm_out_mir"
   ],
   "readme_md": "README.md",
   "html_report": "circuit_report.html",
@@ -23,9 +26,24 @@
       "file": "figures/topology_diagram.png"
     },
     {
-      "id": "mod_i_core",
-      "title": "Module I_CORE Virtuoso Schematic \u2014 Core Stage (beta_multiplier) (c07_beta_multiplier)",
-      "file": "figures/c07_beta_multiplier.png"
+      "id": "sch_top",
+      "title": "Virtuoso Top-Level Hierarchical Schematic (c07_bm_top)",
+      "file": "figures/c07_bm_top.png"
+    },
+    {
+      "id": "mod_i_ws_bias",
+      "title": "Module I_WS_BIAS Virtuoso Schematic \u2014 Stage 1: Wide-Swing Cascode Bias Generators (c07_bm_ws_bias)",
+      "file": "figures/c07_bm_ws_bias.png"
+    },
+    {
+      "id": "mod_i_bm_core",
+      "title": "Module I_BM_CORE Virtuoso Schematic \u2014 Stage 2: Self-Biased Constant-gm Cascode Core (K=4) (c07_bm_bm_core)",
+      "file": "figures/c07_bm_bm_core.png"
+    },
+    {
+      "id": "mod_i_out_mir",
+      "title": "Module I_OUT_MIR Virtuoso Schematic \u2014 Stage 3: Cascoded Reference Current Output (c07_bm_out_mir)",
+      "file": "figures/c07_bm_out_mir.png"
     },
     {
       "id": "adel_viva",

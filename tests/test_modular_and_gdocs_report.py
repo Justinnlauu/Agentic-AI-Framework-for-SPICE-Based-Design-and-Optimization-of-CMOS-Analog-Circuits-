@@ -212,6 +212,7 @@ def test_progressive_11_circuit_suite_schemas_and_builders() -> None:
     """All 11 progressive suite circuits must validate against DesignSpec and emit clean Virtuoso SKILL."""
     from analog_agent.bridge.suite_builders import (
         FLAT_BUILDERS,
+        build_beta_multiplier_modular_plan,
         build_folded_modular_plan,
         build_telescopic_modular_plan,
     )
@@ -235,7 +236,11 @@ def test_progressive_11_circuit_suite_schemas_and_builders() -> None:
         sk = fn("analog_suite_10", cell, pdk, {}).emit_skill()
         assert "dbOpenCellViewByType" in sk and cell in sk, key
 
-    for plan in (build_telescopic_modular_plan({}), build_folded_modular_plan({})):
+    for plan in (
+        build_beta_multiplier_modular_plan({}),
+        build_telescopic_modular_plan({}),
+        build_folded_modular_plan({}),
+    ):
         assert len(plan.blocks) == 3
         for blk in plan.blocks:
             assert blk.build_leaf_fn is not None

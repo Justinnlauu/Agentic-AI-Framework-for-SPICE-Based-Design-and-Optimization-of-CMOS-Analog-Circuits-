@@ -1,11 +1,11 @@
 # suite_01_diode_load — Iteration Log & Engineering Rationale
 
-Total Optimization Iterations: 12 | Accepted Improvements: 7 (58%) | Post-Signoff Probes: 2 | Best Iteration: #13 (SVS = 0.0000)
+Total Optimization Iterations: 20 | Accepted Improvements: 8 (40%) | Post-Signoff Probes: 12 | Best Iteration: #30 (SVS = 0.0000)
 
 ## 1. Convergence & Parameter Evolution Overview
 
 ### Figure 1: Optimization SVS Convergence & Spec Compliance Margins
-*Closed-loop trajectory across 12 evaluations and final hard specification margins.*
+*Closed-loop trajectory across 20 evaluations and final hard specification margins.*
 
 ![Figure 1: Optimization SVS Convergence & Spec Compliance Margins](figures/svs_convergence.png)
 
@@ -19,8 +19,9 @@ Total Optimization Iterations: 12 | Accepted Improvements: 7 (58%) | Post-Signof
 | Phase | Evals | Accepted (Best) | Best SVS Reached |
 | :--- | :--- | :--- | :--- |
 | `smoke` | 1 | 1 | 5.7669 |
-| `physics` | 11 | 6 | 0.0000 |
-| `signoff` | 2 | 1 | 0.0000 |
+| `physics` | 17 | 7 | 0.0000 |
+| `signoff` | 12 | 1 | 0.0000 |
+| `optimizer` | 2 | 0 | 2.2245 |
 
 ## 2. Complete Iteration-by-Iteration Change Table
 
@@ -38,8 +39,26 @@ Total Optimization Iterations: 12 | Accepted Improvements: 7 (58%) | Post-Signof
 | 10 | `physics` | `min_sat_margin_v` | `w_in: 1.995u -> 1.095u` | 0.1356 | -1.0375 | **BEST** | MN_IN violates saturation (MN_IN saturation margin 5.4 mV < 50 mV.): relieve excess stack current (lower v_bn) or widen headroom-limited... |
 | 11 | `physics` | `bw_3db_hz` | `w_in: 1.095u -> 1.255u` | 0.0691 | -0.0665 | **BEST** | bw_3db_hz below target (69150970.6 vs 80000000.0): increase gm (widen input/core or raise bias current) or shorten L / reduce compensatio... |
 | 12 | `physics` | `bw_3db_hz` | `w_in: 1.255u -> 1.5u` | 0.0000 | -0.0691 | **BEST** | bw_3db_hz below target (74469615.5 vs 80000000.0): increase gm (widen input/core or raise bias current) or shorten L / reduce compensatio... |
-| 13 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.575u; w_ld: 1u -> 1.05u` | 0.0000 | +0.0000 | **BEST** | signoff_sensitivity_+5pct |
-| 14 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.425u; w_ld: 1u -> 950n` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 13 | `physics` | `fom_gbw_per_mw` | `w_in: 1.5u -> 5.17u` | 4.4576 | +4.4576 | **rejected** | Holistic bound polish: pull w_in away from lower bound into safe interior |
+| 14 | `physics` | `fom_gbw_per_mw` | `w_ld: 1u -> 820n` | 0.8046 | +0.8046 | **rejected** | FoM/Area Pareto polish on w_ld (1u -> 820n) |
+| 15 | `physics` | `fom_gbw_per_mw` | `w_in: 1.5u -> 2.035u` | 1.2725 | +1.2725 | **rejected** | FoM/Area Pareto polish on w_in (1.5u -> 2.035u) |
+| 16 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.575u; w_ld: 1u -> 1.05u` | 0.0000 | +0.0000 | **BEST** | signoff_sensitivity_+5pct |
+| 17 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.425u; w_ld: 1u -> 950n` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 18 | `optimizer` | `min_sat_margin_v` | `l_ld: 800n -> 750n; v_in_cm: 450m -> 425m; w_in: 1.5u -> 4.2u; w_ld: 1u -> 1.1u` | 2.2245 | +2.2245 | **rejected** | Holistic PPA/headroom polish: center w_in away from lower bound and lift Vds-Vdsat > 110 mV |
+| 19 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.575u; w_ld: 1u -> 1.05u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 20 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.425u; w_ld: 1u -> 950n` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 21 | `optimizer` | `min_sat_margin_v` | `l_ld: 800n -> 1.6u; v_in_cm: 450m -> 440m; w_in: 1.5u -> 3.4u; w_ld: 1u -> 2.2u` | 2.8723 | +2.8723 | **rejected** | Holistic bound & headroom polish: co-scale (w_in, w_ld, l_ld) at constant gain ratio to pull w_in into interior & lift Vds > 75 mV |
+| 22 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.575u; w_ld: 1u -> 1.05u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 23 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.425u; w_ld: 1u -> 950n` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 24 | `physics` | `min_sat_margin_v` | `l_in: 120n -> 150n; l_ld: 800n -> 750n; v_in_cm: 450m -> 435m; w_in: 1.5u -> 3.6u ...` | 3.3992 | +3.3992 | **rejected** | Holistic headroom & bound-centering polish: move w_in interior (3.6u) and lower v_in_cm (0.435V) for >95 mV Vds headroom |
+| 25 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.575u; w_ld: 1u -> 1.05u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 26 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.425u; w_ld: 1u -> 950n` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 27 | `physics` | `min_sat_margin_v` | `v_in_cm: 450m -> 470m; w_in: 1.5u -> 4.2u; w_ld: 1u -> 1.45u` | 3.9639 | +3.9639 | **rejected** | Holistic headroom & bound-centering polish: move w_in interior (4.2u) and widen load for >100 mV Vds headroom |
+| 28 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.575u; w_ld: 1u -> 1.05u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 29 | `signoff` | `nominal_signoff_retention` | `w_in: 1.5u -> 1.425u; w_ld: 1u -> 950n` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 30 | `physics` | `min_sat_margin_v` | `v_in_cm: 450m -> 430m; w_in: 1.5u -> 3.3u; w_ld: 1u -> 2.2u` | 0.0000 | +0.0000 | **BEST** | Holistic headroom & bound-centering polish: co-scale (w_in=3.3u, w_ld=2.2u) and lower v_in_cm=0.43V to lift Vout and open >110 mV Vds hea... |
+| 31 | `signoff` | `nominal_signoff_retention` | `w_in: 3.3u -> 3.465u; w_ld: 2.2u -> 2.31u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 32 | `signoff` | `nominal_signoff_retention` | `w_in: 3.3u -> 3.135u; w_ld: 2.2u -> 2.09u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
 
 ## 3. Accepted Milestone Engineering Walkthrough
 
@@ -83,6 +102,12 @@ Total Optimization Iterations: 12 | Accepted Improvements: 7 (58%) | Post-Signof
 - **Targeted Metric:** `bw_3db_hz`
 - **Parameter Update:** `w_in`: `1.255u` -> `1.5u`
 - **Rationale:** bw_3db_hz below target (74469615.5 vs 80000000.0): increase gm (widen input/core or raise bias current) or shorten L / reduce compensation capacitance Cc to push dominant pole higher. (w_in: 1.255u -> 1.5u)
+- **Remaining Gaps:** None — all hard specifications met!
+
+### Iteration 30 (SVS = 0.0000, Hard Specs Passed: 4/4)
+- **Targeted Metric:** `min_sat_margin_v`
+- **Parameter Update:** `v_in_cm`: `450m` -> `430m`, `w_in`: `1.5u` -> `3.3u`, `w_ld`: `1u` -> `2.2u`
+- **Rationale:** Holistic headroom & bound-centering polish: co-scale (w_in=3.3u, w_ld=2.2u) and lower v_in_cm=0.43V to lift Vout and open >110 mV Vds headroom
 - **Remaining Gaps:** None — all hard specifications met!
 
 ## 4. Key Trade-Offs Observed in Rejected Probes

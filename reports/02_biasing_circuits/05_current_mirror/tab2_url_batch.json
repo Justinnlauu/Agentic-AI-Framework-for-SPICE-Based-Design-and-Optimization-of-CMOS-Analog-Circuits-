@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Total Optimization Iterations: 10 | Accepted Improvements: 8 (80%) | Post-Signoff Probes: 2 | Best Iteration: #11 (SVS = 0.0000)"
+    "text": "Total Optimization Iterations: 12 | Accepted Improvements: 8 (67%) | Post-Signoff Probes: 8 | Best Iteration: #10 (SVS = 0.0000)"
   },
   {
     "op": "heading",
@@ -20,7 +20,7 @@
   },
   {
     "op": "append",
-    "text": "Closed-loop trajectory across 10 evaluations and final hard specification margins."
+    "text": "Closed-loop trajectory across 12 evaluations and final hard specification margins."
   },
   {
     "op": "insert-image",
@@ -69,9 +69,15 @@
       ],
       [
         "signoff",
-        "2",
+        "8",
         "1",
         "0.0000"
+      ],
+      [
+        "optimizer",
+        "2",
+        "0",
+        "0.1592"
       ]
     ],
     "table_header_bold": true
@@ -213,6 +219,86 @@
         "+0.0000",
         "SIGNOFF",
         "signoff_sensitivity_-5pct"
+      ],
+      [
+        "13",
+        "optimizer",
+        "r_out_dc_ohm",
+        "l_mir: 1.16u -> 550n; w_unit: 3.1u -> 1.8u",
+        "0.1592",
+        "+0.1592",
+        "rejected",
+        "Holistic area compression: compact unit finger geometry (Area < 4 um^2) while keeping Rout > 110 kOhm"
+      ],
+      [
+        "14",
+        "signoff",
+        "nominal_signoff_retention",
+        "w_unit: 3.1u -> 3.255u",
+        "0.0000",
+        "+0.0000",
+        "SIGNOFF",
+        "signoff_sensitivity_+5pct"
+      ],
+      [
+        "15",
+        "signoff",
+        "nominal_signoff_retention",
+        "w_unit: 3.1u -> 2.945u",
+        "0.0000",
+        "+0.0000",
+        "SIGNOFF",
+        "signoff_sensitivity_-5pct"
+      ],
+      [
+        "16",
+        "optimizer",
+        "r_out_dc_ohm",
+        "l_mir: 1.16u -> 620n; w_unit: 3.1u -> 2.8u",
+        "0.4342",
+        "+0.4342",
+        "rejected",
+        "Holistic area compression: reduce l_mir (1.16u -> 620n) to cut active gate area by 2x while preserving Vmin <= 0.30 V & Rout >= 120 kOhm"
+      ],
+      [
+        "17",
+        "signoff",
+        "nominal_signoff_retention",
+        "w_unit: 3.1u -> 3.255u",
+        "0.0000",
+        "+0.0000",
+        "SIGNOFF",
+        "signoff_sensitivity_+5pct"
+      ],
+      [
+        "18",
+        "signoff",
+        "nominal_signoff_retention",
+        "w_unit: 3.1u -> 2.945u",
+        "0.0000",
+        "+0.0000",
+        "SIGNOFF",
+        "signoff_sensitivity_-5pct"
+      ],
+      [
+        "19",
+        "signoff",
+        "nominal_signoff_retention",
+        "w_unit: 3.1u -> 3.255u",
+        "0.0000",
+        "+0.0000",
+        "SIGNOFF",
+        "signoff_sensitivity_+5pct"
+      ],
+      [
+        "20",
+        "signoff",
+        "nominal_signoff_retention",
+        "w_unit: 3.1u -> 2.945u",
+        "0.0000",
+        "+0.0000",
+        "SIGNOFF",
+        "signoff_sensitivity_-5pct"
       ]
     ],
     "table_header_bold": true
@@ -343,7 +429,9 @@
     "op": "bullet-list",
     "items": [
       "Iter 6 (v_out_min_v): Moving w_unit (2u -> 2.5u) regressed SVS to 0.5461 \u2014 v_out_min_v missed target (0.3496 vs 0.3): widen output/mirror devices to lower Vov/Vdsat headroom, adjust L to balance ro vs Vdsat, and...",
-      "Iter 8 (v_out_min_v): Moving w_unit (2u -> 1.1u) regressed SVS to 0.1247 \u2014 v_out_min_v missed target (0.3206 vs 0.3): widen output/mirror devices to lower Vov/Vdsat headroom, adjust L to balance ro vs Vdsat, and..."
+      "Iter 8 (v_out_min_v): Moving w_unit (2u -> 1.1u) regressed SVS to 0.1247 \u2014 v_out_min_v missed target (0.3206 vs 0.3): widen output/mirror devices to lower Vov/Vdsat headroom, adjust L to balance ro vs Vdsat, and...",
+      "Iter 13 (r_out_dc_ohm): Moving l_mir (1.16u -> 550n), w_unit (3.1u -> 1.8u) regressed SVS to 0.1592 \u2014 Holistic area compression: compact unit finger geometry (Area < 4 um^2) while keeping Rout > 110 kOhm",
+      "Iter 16 (r_out_dc_ohm): Moving l_mir (1.16u -> 620n), w_unit (3.1u -> 2.8u) regressed SVS to 0.4342 \u2014 Holistic area compression: reduce l_mir (1.16u -> 620n) to cut active gate area by 2x while preserving Vmin <= 0.30 V & Rout >= 120 kOhm"
     ]
   }
 ]

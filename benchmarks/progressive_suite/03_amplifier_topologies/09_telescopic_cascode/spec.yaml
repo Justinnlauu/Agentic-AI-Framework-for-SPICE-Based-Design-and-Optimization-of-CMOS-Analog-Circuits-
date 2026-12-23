@@ -259,14 +259,14 @@ reference_baseline:
   notes: Hand-calculated 65nm-class telescopic cascode OTA (nominal 27C, CL=1.5pF,
     Itail~250uA, Area=28.06um^2).
 initial_params:
-  w_in: 1.6e-05
-  l_in: 1.8e-07
-  w_ncas: 1.6e-05
-  w_pload: 1.4e-05
-  l_pload: 2.5e-07
-  w_pcas: 1.4e-05
-  w_tail: 1.8e-05
-  v_bn: 0.52
-  v_bncas: 0.78
-  v_bpcas: 0.45
+  w_in: 2.4e-05
+  l_in: 2.8e-07
+  w_ncas: 1.8e-05
+  w_pload: 1.0e-05
+  l_pload: 4.8e-07
+  w_pcas: 2.4e-05
+  w_tail: 2.8e-05
+  v_bn: 0.445
+  v_bncas: 0.74
+  v_bpcas: 0.43
   v_bp: 0.68

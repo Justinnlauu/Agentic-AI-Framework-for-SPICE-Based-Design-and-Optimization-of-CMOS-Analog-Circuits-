@@ -1,6 +1,6 @@
 # suite_04_common_gate — Iteration Log & Engineering Rationale
 
-Total Optimization Iterations: 4 | Accepted Improvements: 2 (50%) | Post-Signoff Probes: 2 | Best Iteration: #6 (SVS = 0.0000)
+Total Optimization Iterations: 4 | Accepted Improvements: 2 (50%) | Post-Signoff Probes: 2 | Best Iteration: #4 (SVS = 0.0000)
 
 ## 1. Convergence & Parameter Evolution Overview
 

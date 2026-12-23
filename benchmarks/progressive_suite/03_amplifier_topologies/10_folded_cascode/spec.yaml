@@ -277,15 +277,15 @@ reference_baseline:
   notes: Hand-calculated 65nm-class folded cascode OTA (nominal 27C, CL=2pF, Itotal~400uA,
     Area=33.12um^2).
 initial_params:
-  w_in: 1.4e-05
-  l_in: 1.8e-07
-  w_tail: 1.6e-05
+  w_in: 1.8e-05
+  l_in: 3.8e-07
+  w_tail: 1.5e-05
   w_pfold: 2.0e-05
   w_pcas: 1.6e-05
   w_ncas: 1.2e-05
-  w_nmir: 1.2e-05
-  l_mir: 2.5e-07
-  v_bn: 0.52
-  v_bpfold: 0.65
-  v_bpcas: 0.4
-  v_bncas: 0.68
+  w_nmir: 1.1e-05
+  l_mir: 4.8e-07
+  v_bn: 0.455
+  v_bpfold: 0.68
+  v_bpcas: 0.385
+  v_bncas: 0.625

@@ -5,8 +5,8 @@ This Final Year Project (FYP) is a closed-loop AI framework for automated CMOS a
 
 ## Current Project Status
 - **Working:**
-  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `build-modular`, `circuit-report`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `report`, `signoff`, `baseline`, `campaign`, `analyze-campaign`, `synthesize-init`, `eval-skills`, `benchmark-scorecard`, `backannotate`).
-  - **13 Modular CMOS Analog Skills (`skills/analog-*`)** — including `analog-gm-id-design`, `analog-stability-compensation`, `analog-bandgap-reference`, `analog-noise-matching`, `analog-campaign-benchmark`, `analog-hierarchical-modular`, and `analog-gdocs-report`, audited via `analog-agent eval-skills` (**97.6 / 100** mean overall quality score; **99.5 / 100** contract score; 0 broken links).
+  - `analog-agent` CLI (`init-project`, `discover-pdk`, `build-schematic`, `build-modular`, `circuit-report`, `health-audit`, `guardband-check`, `export-and-split`, `verify`, `eval`, `sensitivity`, `optimize`, `history`, `rollback`, `report`, `signoff`, `baseline`, `campaign`, `analyze-campaign`, `synthesize-init`, `eval-skills`, `benchmark-scorecard`, `backannotate`).
+  - **16 Modular CMOS Analog Skills (`skills/analog-*`)** — including `analog-gm-id-design`, `analog-stability-compensation`, `analog-bandgap-reference`, `analog-cmos-reference-sizing`, `analog-holistic-ppa-headroom`, `analog-pvt-guardband-centering`, `analog-noise-matching`, `analog-campaign-benchmark`, `analog-hierarchical-modular`, and `analog-gdocs-report`, audited via `analog-agent eval-skills` (**0 broken links**, **100% CLI contract compliance**).
   - **10+1 Progressive Analog Test Suite (`benchmarks/progressive_suite/`) & Repo-Accessible Reports (`reports/README.md`)** — organized cleanly into 4 progressive categories (`01_elementary_stages`, `02_biasing_circuits`, `03_amplifier_topologies` with 3-module hierarchical Telescopic & Folded-Cascode Op-Amps, and `04_final_benchmark` Subthreshold 2T Voltage Reference), mirroring the Cadence host directory tree and Virtuoso Library Manager categories (`analog_suite_10`). Every circuit report includes per-module pure-canvas Virtuoso schematic PNGs, live Cadence ADE L / ViVA result graphs, MOSFET headroom dashboards, Tab 2 iteration logs, and a standalone interactive 2-tab HTML report.
   - Curated 3-tier nominal benchmark suite (`benchmarks/tier1/`–`tier3/`, 8 circuits total, $D \in [4, 12]$) with textbook reference baselines ($\text{FoM}_{\text{ref}}$, $\text{Area}_{\text{ref}}$), explicit nominal constraints, compact offline physics models (`analog_agent/circuits/physics_models.py`), and lint-clean `.scs` decks.
   - Hands-free EDA/SPICE bridge: live PDK CDF discovery, grid snapping, deterministic Spectre deck rendering + batch execution, parallel sensitivity probing, CDF back-annotation, and `TopologySchematicBuilder`.
@@ -53,6 +53,8 @@ Reproducible results across all **8 Tier 1–3 circuits** (`10` trials/circuit �
 │   │   ├── gm_id.py                       # First-principles gm/Id initial-point synthesis engine
 │   │   ├── stability.py                   # Feedback stability, Miller Rz/Cc, cascode & TIA peaking advisor
 │   │   ├── bandgap.py                     # Sub-1V Banba BGR analytical trim & TC/PSRR advisor
+│   │   ├── cmos_references.py             # BJT-less Beta-Multiplier & Seok 2T Zero-TC weak-inversion advisor
+│   │   ├── holistic_health.py             # 5-axis Design Health Score (DHS 0-100: headroom, area, power, bounds, retention)
 │   │   ├── noise_mismatch.py              # Pelgrom mismatch, thermal/1f noise & area-FoM analyzer
 │   │   ├── circuit_report.py              # 2-tab Markdown/HTML/Google Docs reporter & headroom/Bode/trajectory plots
 │   │   ├── report.py                      # AnalogBenchScore, Cliff's delta, Markdown/LaTeX tables & plots
@@ -60,7 +62,8 @@ Reproducible results across all **8 Tier 1–3 circuits** (`10` trials/circuit �
 │   ├── optimizer/
 │   │   ├── ledger.py                      # O(1)-cached 17-field telemetry JSONL, memory guard & rollback
 │   │   ├── signoff.py                     # Nominal signoff, ±5% width sensitivity & HTML dashboard
-│   │   ├── physics_agent.py               # Skill- & physics-guided optimizer with secant sensitivity
+│   │   ├── guardband.py                   # Dynamic nominal-to-PVT corner drift guardband auto-centering
+│   │   ├── physics_agent.py               # Skill- & physics-guided optimizer with secant sensitivity & holistic polish
 │   │   ├── baselines.py                   # Random, Bayesian GP-EI, naive zero-shot LLM & 6 ablations
 │   │   └── campaign.py                    # Multi-trial campaign runner across Tiers 1–3 & dim D
 │   └── circuits/
@@ -68,7 +71,7 @@ Reproducible results across all **8 Tier 1–3 circuits** (`10` trials/circuit �
 │       └── physics_models.py              # Compact offline physics models across all 8 Tier 1–3 circuits
 ├── benchmarks/                            # Tier 1–3 + Progressive 10+1 circuit specs, .scs TBs & RESULTS/LIVE_VERIFICATION.md
 ├── reports/                               # Repo-accessible circuit verification reports (README.md, HTML, figures, ADE L/ViVA PNGs)
-├── skills/                                # 13 modular `analog-*` agent skills + bridge refs
+├── skills/                                # 16 modular `analog-*` agent skills + bridge refs
 ├── tests/                                 # Offline FYP unit tests (pytest)
 ├── src/virtuoso_bridge/                   # Vendored Cadence Virtuoso / Spectre transport backend
 └── optimization/                          # Gitignored live Spectre workspaces & raw PSF runs

@@ -1,11 +1,11 @@
 # suite_05_current_mirror — Iteration Log & Engineering Rationale
 
-Total Optimization Iterations: 10 | Accepted Improvements: 8 (80%) | Post-Signoff Probes: 2 | Best Iteration: #11 (SVS = 0.0000)
+Total Optimization Iterations: 12 | Accepted Improvements: 8 (67%) | Post-Signoff Probes: 8 | Best Iteration: #10 (SVS = 0.0000)
 
 ## 1. Convergence & Parameter Evolution Overview
 
 ### Figure 1: Optimization SVS Convergence & Spec Compliance Margins
-*Closed-loop trajectory across 10 evaluations and final hard specification margins.*
+*Closed-loop trajectory across 12 evaluations and final hard specification margins.*
 
 ![Figure 1: Optimization SVS Convergence & Spec Compliance Margins](figures/svs_convergence.png)
 
@@ -20,7 +20,8 @@ Total Optimization Iterations: 10 | Accepted Improvements: 8 (80%) | Post-Signof
 | :--- | :--- | :--- | :--- |
 | `smoke` | 1 | 1 | 3.3225 |
 | `physics` | 9 | 7 | 0.0000 |
-| `signoff` | 2 | 1 | 0.0000 |
+| `signoff` | 8 | 1 | 0.0000 |
+| `optimizer` | 2 | 0 | 0.1592 |
 
 ## 2. Complete Iteration-by-Iteration Change Table
 
@@ -38,6 +39,14 @@ Total Optimization Iterations: 10 | Accepted Improvements: 8 (80%) | Post-Signof
 | 10 | `physics` | `v_out_min_v` | `w_unit: 2u -> 3.1u` | 0.0000 | -0.0304 | **BEST** | v_out_min_v missed target (0.3091 vs 0.3): widen output/mirror devices to lower Vov/Vdsat headroom, adjust L to balance ro vs Vdsat, and... |
 | 11 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 3.255u` | 0.0000 | +0.0000 | **BEST** | signoff_sensitivity_+5pct |
 | 12 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 2.945u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 13 | `optimizer` | `r_out_dc_ohm` | `l_mir: 1.16u -> 550n; w_unit: 3.1u -> 1.8u` | 0.1592 | +0.1592 | **rejected** | Holistic area compression: compact unit finger geometry (Area < 4 um^2) while keeping Rout > 110 kOhm |
+| 14 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 3.255u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 15 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 2.945u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 16 | `optimizer` | `r_out_dc_ohm` | `l_mir: 1.16u -> 620n; w_unit: 3.1u -> 2.8u` | 0.4342 | +0.4342 | **rejected** | Holistic area compression: reduce l_mir (1.16u -> 620n) to cut active gate area by 2x while preserving Vmin <= 0.30 V & Rout >= 120 kOhm |
+| 17 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 3.255u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 18 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 2.945u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 19 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 3.255u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 20 | `signoff` | `nominal_signoff_retention` | `w_unit: 3.1u -> 2.945u` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
 
 ## 3. Accepted Milestone Engineering Walkthrough
 
@@ -93,3 +102,5 @@ Total Optimization Iterations: 10 | Accepted Improvements: 8 (80%) | Post-Signof
 
 - **Iter 6 (`v_out_min_v`):** Moving `w_unit` (2u -> 2.5u) regressed SVS to 0.5461 — v_out_min_v missed target (0.3496 vs 0.3): widen output/mirror devices to lower Vov/Vdsat headroom, adjust L to balance ro vs Vdsat, and...
 - **Iter 8 (`v_out_min_v`):** Moving `w_unit` (2u -> 1.1u) regressed SVS to 0.1247 — v_out_min_v missed target (0.3206 vs 0.3): widen output/mirror devices to lower Vov/Vdsat headroom, adjust L to balance ro vs Vdsat, and...
+- **Iter 13 (`r_out_dc_ohm`):** Moving `l_mir` (1.16u -> 550n), `w_unit` (3.1u -> 1.8u) regressed SVS to 0.1592 — Holistic area compression: compact unit finger geometry (Area < 4 um^2) while keeping Rout > 110 kOhm
+- **Iter 16 (`r_out_dc_ohm`):** Moving `l_mir` (1.16u -> 620n), `w_unit` (3.1u -> 2.8u) regressed SVS to 0.4342 — Holistic area compression: reduce l_mir (1.16u -> 620n) to cut active gate area by 2x while preserving Vmin <= 0.30 V & Rout >= 120 kOhm

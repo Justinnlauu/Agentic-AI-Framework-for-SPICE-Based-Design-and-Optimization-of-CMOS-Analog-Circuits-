@@ -31,18 +31,18 @@
       "file": "figures/c09_telescopic_top.png"
     },
     {
-      "id": "sch_extra_1",
-      "title": "Virtuoso Schematic Capture (c09_telescopic_cascode)",
-      "file": "figures/c09_telescopic_cascode.png"
-    },
-    {
-      "id": "sch_extra_2",
-      "title": "Virtuoso Schematic Capture (c09_telescopic_diff_in)",
+      "id": "mod_i_diff_in",
+      "title": "Module I_DIFF_IN Virtuoso Schematic \u2014 Stage 1: NMOS Differential Input & Tail (c09_telescopic_diff_in)",
       "file": "figures/c09_telescopic_diff_in.png"
     },
     {
-      "id": "sch_extra_3",
-      "title": "Virtuoso Schematic Capture (c09_telescopic_pmos_load)",
+      "id": "mod_i_cascode",
+      "title": "Module I_CASCODE Virtuoso Schematic \u2014 Stage 2: Complementary Cascode Shield Stack (c09_telescopic_cascode)",
+      "file": "figures/c09_telescopic_cascode.png"
+    },
+    {
+      "id": "mod_i_pmos_load",
+      "title": "Module I_PMOS_LOAD Virtuoso Schematic \u2014 Stage 3: Matched PMOS Active Mirror Load (c09_telescopic_pmos_load)",
       "file": "figures/c09_telescopic_pmos_load.png"
     },
     {

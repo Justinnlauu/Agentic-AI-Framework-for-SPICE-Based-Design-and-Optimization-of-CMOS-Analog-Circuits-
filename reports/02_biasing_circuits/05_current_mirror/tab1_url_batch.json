@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: current_mirror_2t (tier1, D = 4) | Process: 65 nm CMOS GP | Generated: 2026-12-21 08:11 UTC"
+    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: current_mirror_2t (tier1, D = 4) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:04 UTC"
   },
   {
     "op": "heading",
@@ -26,7 +26,7 @@
       ],
       [
         "Evaluations to Best Design",
-        "Iteration #11 / 10 total evaluations"
+        "Iteration #10 / 12 total evaluations"
       ],
       [
         "SVS Convergence (Init -> Best)",
@@ -34,15 +34,19 @@
       ],
       [
         "Worst-Case Saturation Margin (Vds - Vdsat)",
-        "324.4 mV"
+        "325.8 mV"
       ],
       [
         "Total Active Gate Area (W*L)",
-        "15.10 um^2"
+        "14.38 um^2"
       ],
       [
         "Multi-Corner PVT Verification",
         "Not run"
+      ],
+      [
+        "Holistic Design Health Score (DHS)",
+        "93.0 / 100 (Grade A+) \u2014 Headroom 100, Area 96, Power 91, Bounds 100"
       ],
       [
         "Post-Signoff +/-5% Width Sensitivity Retention",
@@ -50,7 +54,7 @@
       ],
       [
         "Output Impedance / Power",
-        "1265.4 kOhm/mW"
+        "1268.7 kOhm/mW"
       ]
     ],
     "table_header_bold": true
@@ -99,7 +103,7 @@
         "input_stage",
         "M_REF, M_OUT",
         "VIN / IREF -> VOUT / IOUT",
-        "2 MOS (max Id = 50.7 uA)"
+        "2 MOS (max Id = 50.6 uA)"
       ]
     ],
     "table_header_bold": true
@@ -115,7 +119,7 @@
       "Role & Function: input_stage \u2014 Single-stage CMOS current_mirror_2t core (2 active devices).",
       "Port Interface: Inputs: VIN / IREF | Outputs: VOUT / IOUT | Supplies: VDD, VSS",
       "Devices: M_REF, M_OUT",
-      "Stage Operating Summary: 2 active MOSFETs | Min Vds-Vdsat = 324.4 mV | Avg gm/Id = 8.8 1/V"
+      "Stage Operating Summary: 2 active MOSFETs | Min Vds-Vdsat = 325.8 mV | Avg gm/Id = 8.7 1/V"
     ]
   },
   {
@@ -151,25 +155,25 @@
       [
         "ratio_error_pct",
         "<= 2 %",
-        "1.248 %",
-        "0.752 %",
-        "+37.6%",
+        "1.165 %",
+        "0.8352 %",
+        "+41.8%",
         "PASS"
       ],
       [
         "r_out_dc_ohm",
         ">= 100.0 kOhm",
-        "152.8 kOhm",
-        "52.8 kOhm",
-        "+52.8%",
+        "153.1 kOhm",
+        "53.1 kOhm",
+        "+53.1%",
         "PASS"
       ],
       [
         "v_out_min_v",
         "<= 0.3 V",
-        "0.2978 V",
-        "2.2 mV",
-        "+0.7%",
+        "0.2984 V",
+        "1.6 mV",
+        "+0.5%",
         "PASS"
       ],
       [
@@ -183,9 +187,9 @@
       [
         "min_sat_margin_v",
         ">= 50.0 mV",
-        "0.3244 V",
-        "0.2744 V",
-        "+548.7%",
+        "0.3258 V",
+        "0.2758 V",
+        "+551.6%",
         "PASS"
       ]
     ],
@@ -249,7 +253,7 @@
   },
   {
     "op": "append",
-    "text": "Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Referred Thermal Noise: N/A nV/sqrt(Hz)"
+    "text": "Worst Pelgrom sigma_Vth: 1.31 mV | Worst Current Mismatch: 1.75% | Est. Input-Referred Thermal Noise: 5.04 nV/sqrt(Hz)"
   },
   {
     "op": "insert-table",
@@ -270,21 +274,21 @@
         "I_CORE",
         "saturation",
         "50.0 uA",
-        "441.5 uS",
-        "8.8 1/V",
-        "58.9",
-        "324.4 mV",
+        "432.7 uS",
+        "8.7 1/V",
+        "58.2",
+        "325.8 mV",
         "SAT OK"
       ],
       [
         "M_OUT",
         "I_CORE",
         "saturation",
-        "50.7 uA",
-        "447.3 uS",
-        "8.8 1/V",
-        "68.1",
-        "422.0 mV",
+        "50.6 uA",
+        "438.1 uS",
+        "8.6 1/V",
+        "66.8",
+        "417.9 mV",
         "SAT OK"
       ]
     ],
@@ -323,8 +327,8 @@
       [
         "w_unit",
         "2u",
-        "3.255u",
-        "+62.8%",
+        "3.1u",
+        "+55.0%",
         "[200n, 40u]",
         "INTERIOR"
       ],
@@ -363,7 +367,7 @@
   {
     "op": "bullet-list",
     "items": [
-      "Tight nominal margin on v_out_min_v (+0.7% headroom) \u2014 consider corner-aware re-centering before layout freeze.",
+      "Tight nominal margin on v_out_min_v (+0.5% headroom) \u2014 consider corner-aware re-centering before layout freeze.",
       "Parameter nf_ref is near its lower bound (2 vs min 1); verify minimum PDK L/W DRC & matching rules.",
       "Parameter nf_out is near its lower bound (2 vs min 1); verify minimum PDK L/W DRC & matching rules."
     ]

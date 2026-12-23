@@ -554,9 +554,9 @@ def build_modular_plan_for_circuit(
             title="Telescopic Cascode OTA (3-Module Hierarchical Architecture)",
             blocks=[
                 SubBlockSpec(
-                    inst_name="I_DIFF_TAIL",
-                    cell_name=f"{prefix}_diff_tail",
-                    title="Input Pair & Tail Source",
+                    inst_name="I_DIFF_IN",
+                    cell_name=f"{prefix}_diff_in",
+                    title="Stage 1: NMOS Differential Input & Tail",
                     role="input_stage",
                     inputs=["VINP", "VINN", "VBN"],
                     outputs=["N_SP", "N_SN"],
@@ -564,9 +564,9 @@ def build_modular_plan_for_circuit(
                     summary="Input differential pair stacked on NMOS tail current source.",
                 ),
                 SubBlockSpec(
-                    inst_name="I_CAS_STACK",
-                    cell_name=f"{prefix}_cas_stack",
-                    title="NMOS/PMOS Cascode Shielding Stack",
+                    inst_name="I_CASCODE",
+                    cell_name=f"{prefix}_cascode",
+                    title="Stage 2: Complementary Cascode Shield Stack",
                     role="cascode_stage",
                     inputs=["N_SP", "N_SN", "VBNCAS", "VBPCAS"],
                     outputs=["N_MIR", "VOUT"],
@@ -574,9 +574,9 @@ def build_modular_plan_for_circuit(
                     summary="Dual NMOS/PMOS cascodes multiplying output impedance by gm*ro.",
                 ),
                 SubBlockSpec(
-                    inst_name="I_PMOS_MIR",
-                    cell_name=f"{prefix}_pmos_mir",
-                    title="Wide-Swing PMOS Active Load",
+                    inst_name="I_PMOS_LOAD",
+                    cell_name=f"{prefix}_pmos_load",
+                    title="Stage 3: Matched PMOS Active Mirror Load",
                     role="bias_mirror",
                     inputs=["N_MIR", "VBP"],
                     outputs=["N_P1", "N_P2"],
@@ -591,8 +591,58 @@ def build_modular_plan_for_circuit(
             ],
             connections={},
             inter_stage_nets=[
-                ("I_DIFF_TAIL", "I_CAS_STACK", "N_SP / N_SN"),
-                ("I_CAS_STACK", "I_PMOS_MIR", "N_MIR / N_P1 / N_P2"),
+                ("I_DIFF_IN", "I_CASCODE", "N_SP / N_SN"),
+                ("I_CASCODE", "I_PMOS_LOAD", "N_MIR / N_P1 / N_P2"),
+            ],
+            params=p,
+        )
+
+    if "beta_multiplier" in ct:
+        return HierarchicalCircuitPlan(
+            top_cell=f"{prefix}_top",
+            circuit_type=spec.circuit_type,
+            title="Self-Biased Wide-Swing Cascode Beta-Multiplier (3-Module Architecture)",
+            blocks=[
+                SubBlockSpec(
+                    inst_name="I_WS_BIAS",
+                    cell_name=f"{prefix}_ws_bias",
+                    title="Stage 1: Wide-Swing Cascode Bias Generators",
+                    role="bias_mirror",
+                    inputs=["VBN", "VBP"],
+                    outputs=["V_NCAS", "V_PCAS"],
+                    devices=["MP_BN", "MN_BN", "MP_BP", "MN_BP"],
+                    summary="Monotonic 1/12-aspect diode generators holding bottom mirrors 90+ mV above Vdsat across VDD.",
+                ),
+                SubBlockSpec(
+                    inst_name="I_BM_CORE",
+                    cell_name=f"{prefix}_bm_core",
+                    title="Stage 2: Self-Biased Constant-gm Cascode Core (K=4)",
+                    role="reference_core",
+                    inputs=["V_NCAS", "V_PCAS"],
+                    outputs=["VBN", "VBP"],
+                    devices=["MP_1", "MP_2", "MP_C1", "MP_C2", "MN_C1", "MN_C2", "MN_1", "MN_2", "R_BIAS"],
+                    summary="Dual wide-swing cascoded K=4 constant-gm regeneration loop with gm*ro supply shielding.",
+                ),
+                SubBlockSpec(
+                    inst_name="I_OUT_MIR",
+                    cell_name=f"{prefix}_out_mir",
+                    title="Stage 3: Cascoded Reference Current Output",
+                    role="gain_stage",
+                    inputs=["VBP", "V_PCAS"],
+                    outputs=["IOUT_SENS"],
+                    devices=["MP_O1", "MP_OUT"],
+                    summary="High-Rout cascoded PMOS output current source delivering supply-immune I_ref.",
+                ),
+            ],
+            top_pins=[
+                ("VBN", "output"), ("VBP", "output"), ("IOUT_SENS", "output"),
+                ("VDD", "inputOutput"), ("VSS", "inputOutput"),
+            ],
+            connections={},
+            inter_stage_nets=[
+                ("I_BM_CORE", "I_WS_BIAS", "VBN / VBP"),
+                ("I_WS_BIAS", "I_BM_CORE", "V_NCAS / V_PCAS"),
+                ("I_BM_CORE", "I_OUT_MIR", "VBP / V_PCAS"),
             ],
             params=p,
         )

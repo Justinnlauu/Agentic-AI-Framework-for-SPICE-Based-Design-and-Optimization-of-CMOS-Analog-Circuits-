@@ -7,9 +7,9 @@ R_START (vbp vss) resistor r=50M
 I_DUT (vbn vbp iout_sens vdd vss) beta_multiplier w_n=w_n l_n=l_n w_p=w_p l_p=l_p r_bias=r_bias
 
 simulatorOptions options reltol=1e-4 vabstol=1e-6 iabstol=1e-12 temp=temp_c tnom=27
-ic vbn=0.55 vbp=0.65
+ic vbn=0.45 vbp=0.70
 dcOp dc write="spectre.dc" maxiters=200 maxsteps=10000 annotate=status
 dcOpInfo info what=oppoint where=rawfile
 dcLine dc param=vdd_val start=1.00 stop=1.40 step=0.02 annotate=status
-save vbn vbp V_VDD:p V_SENS:p I_DUT.MN_1:oppoint I_DUT.MN_2:oppoint I_DUT.MP_1:oppoint I_DUT.MP_2:oppoint I_DUT.MP_OUT:oppoint
+save vbn vbp V_VDD:p V_SENS:p I_DUT.MN_1:oppoint I_DUT.MN_2:oppoint I_DUT.MP_1:oppoint I_DUT.MP_2:oppoint I_DUT.MP_OUT:oppoint I_DUT.MN_C1:oppoint I_DUT.MN_C2:oppoint I_DUT.MP_C1:oppoint I_DUT.MP_C2:oppoint
 saveOptions options save=selected

@@ -1,7 +1,7 @@
-// Progressive Suite 11 (Final Benchmark): Subthreshold 2T CMOS Voltage Reference
-// Weak-inversion (W/L) ratio balances CTAT delta-Vth against PTAT V_T*ln(beta1/beta2) for Zero-TC & line stability
+// Progressive Suite 11 (Final Benchmark): Seok 2T Subthreshold CMOS Voltage Reference
+// Grounded-gate native NMOS current source + diode-connected enhancement NMOS (picowatt Zero-TC & <1 mV/V line stability)
 subckt subthreshold_2t_ref (vref vdd vss)
-parameters w_top=2u l_top=4u w_bot=20u l_bot=1u
-    M_TOP (vdd vref vref vss) nch_nat w=w_top l=l_top nf=2 m=1
-    M_BOT (vref vref vss vss) nch_hvt w=w_bot l=l_bot nf=4 m=1
+parameters w_top=2.5u l_top=3u w_bot=4.5u l_bot=3u
+    M_TOP (vdd vss vref vss) nch_nat25 w=w_top l=l_top nf=1 m=1
+    M_BOT (vref vref vss vss) nch_25 w=w_bot l=l_bot nf=1 m=1
 ends subthreshold_2t_ref

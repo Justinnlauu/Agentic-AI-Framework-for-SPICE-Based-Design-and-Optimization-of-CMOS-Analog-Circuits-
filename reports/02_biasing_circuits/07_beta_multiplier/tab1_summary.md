@@ -1,96 +1,138 @@
 # suite_07_beta_multiplier — Circuit Summary & Verification Report
 
-Status: NEAR-PASS / PARTIAL (SVS = 0.4477) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-21 11:43 UTC
+Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:05 UTC
 
 ## 1. Executive Verification & Figure-of-Merit Scorecard
 
 | Key Performance Indicator | Value |
 | :--- | :--- |
-| Nominal Spec Signoff | NEAR-PASS / PARTIAL (SVS = 0.4477) |
-| Evaluations to Best Design | Iteration #18 / 18 total evaluations |
-| SVS Convergence (Init -> Best) | 1.3826 -> 0.4477 |
-| Worst-Case Saturation Margin (Vds - Vdsat) | 291.7 mV |
-| Total Active Gate Area (W*L) | 719.20 um^2 |
+| Nominal Spec Signoff | CONVERGED (ALL HARD SPECS PASSED) |
+| Evaluations to Best Design | Iteration #11 / 7 total evaluations |
+| SVS Convergence (Init -> Best) | 3.1367 -> 0.0000 |
+| Worst-Case Saturation Margin (Vds - Vdsat) | 79.7 mV |
+| Total Active Gate Area (W*L) | 34.96 um^2 |
 | Multi-Corner PVT Verification | Not run |
-| Post-Signoff +/-5% Width Sensitivity Retention | 0% |
+| Holistic Design Health Score (DHS) | **96.7 / 100 (Grade A+)** — Headroom 90, Area 96, Power 100, Bounds 100 |
+| Post-Signoff +/-5% Width Sensitivity Retention | 100% |
 
 ## 2. Modular Circuit Architecture & Per-Module Schematic Breakdown
 
-Architecture: suite_07_beta_multiplier (beta_multiplier)
+Architecture: Self-Biased Wide-Swing Cascode Beta-Multiplier (3-Module Architecture)
 Modularity Gate: Recommended modular hierarchy (tier2, 5 devices, D=5): separating into functional stages improves schematic readability, per-stage debugging, and reuse.
 
 ### Figure 1: Modular Circuit Architecture & Signal Flow
-*suite_07_beta_multiplier (beta_multiplier) decomposed into 1 functional block(s).*
+*Self-Biased Wide-Swing Cascode Beta-Multiplier (3-Module Architecture) decomposed into 3 functional block(s).*
 
 ![Figure 1: Modular Circuit Architecture & Signal Flow](figures/topology_diagram.png)
 
+### Figure 2: Virtuoso Top-Level Hierarchical Schematic (c07_bm_top)
+*Live Cadence Virtuoso top-level schematic instantiating all 3 modular sub-blocks left-to-right (0 schCheck errors).*
+
+![Figure 2: Virtuoso Top-Level Hierarchical Schematic (c07_bm_top)](figures/c07_bm_top.png)
+
 | Module Instance | Functional Block | Role | Devices | Interface (In -> Out) | Active Devices / Bias Current |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `I_CORE` | Core Stage (beta_multiplier) | `input_stage` | MN_1, MN_2, MP_1, MP_2, MP_OUT | VIN / IREF -> VOUT / IOUT | 5 MOS (max Id = 19.0 uA) |
+| `I_WS_BIAS` | Stage 1: Wide-Swing Cascode Bias Generators | `bias_mirror` | MP_BN, MN_BN, MP_BP, MN_BP | VBN, VBP -> V_NCAS, V_PCAS | 4 MOS (max Id = 10.2 uA) |
+| `I_BM_CORE` | Stage 2: Self-Biased Constant-gm Cascode Core (K=4) | `reference_core` | MP_1, MP_2, MP_C1, MP_C2, MN_C1, MN_C2, MN_1, MN_2, R_BIAS | V_NCAS, V_PCAS -> VBN, VBP | 8 MOS (max Id = 19.2 uA) |
+| `I_OUT_MIR` | Stage 3: Cascoded Reference Current Output | `gain_stage` | MP_O1, MP_OUT | VBP, V_PCAS -> IOUT_SENS | 2 MOS (max Id = 19.2 uA) |
 
-### 2.1 Module `I_CORE` — Core Stage (beta_multiplier)
-- **Role & Function:** `input_stage` — Single-stage CMOS beta_multiplier core (5 active devices).
-- **Port Interface:** Inputs: `VIN / IREF` | Outputs: `VOUT / IOUT` | Supplies: `VDD, VSS`
-- **Devices:** MN_1, MN_2, MP_1, MP_2, MP_OUT
-- **Stage Operating Summary:** 5 active MOSFETs | Min Vds-Vdsat = 291.7 mV | Avg gm/Id = 11.0 1/V
+Key Inter-Stage Signal & Feedback Buses:
+- `I_BM_CORE` -> `I_WS_BIAS` via `VBN / VBP`
+- `I_WS_BIAS` -> `I_BM_CORE` via `V_NCAS / V_PCAS`
+- `I_BM_CORE` -> `I_OUT_MIR` via `VBP / V_PCAS`
 
-### Figure 2: Module I_CORE Virtuoso Schematic — Core Stage (beta_multiplier) (c07_beta_multiplier)
-*Live Cadence Virtuoso schematic of `c07_beta_multiplier` (MN_1, MN_2, MP_1, MP_2, MP_OUT, 0 schCheck errors).*
+### 2.1 Module `I_WS_BIAS` — Stage 1: Wide-Swing Cascode Bias Generators
+- **Role & Function:** `bias_mirror` — Monotonic 1/12-aspect diode generators holding bottom mirrors 90+ mV above Vdsat across VDD.
+- **Port Interface:** Inputs: `VBN, VBP` | Outputs: `V_NCAS, V_PCAS` | Supplies: `VDD, VSS`
+- **Devices:** MP_BN, MN_BN, MP_BP, MN_BP
+- **Stage Operating Summary:** 4 active MOSFETs | Min Vds-Vdsat = 335.5 mV | Avg gm/Id = 7.6 1/V
 
-![Figure 2: Module I_CORE Virtuoso Schematic — Core Stage (beta_multiplier) (c07_beta_multiplier)](figures/c07_beta_multiplier.png)
+### Figure 3: Module I_WS_BIAS Virtuoso Schematic — Stage 1: Wide-Swing Cascode Bias Generators (c07_bm_ws_bias)
+*Live Cadence Virtuoso schematic of `c07_bm_ws_bias` (MP_BN, MN_BN, MP_BP, MN_BP, 0 schCheck errors).*
+
+![Figure 3: Module I_WS_BIAS Virtuoso Schematic — Stage 1: Wide-Swing Cascode Bias Generators (c07_bm_ws_bias)](figures/c07_bm_ws_bias.png)
+
+### 2.2 Module `I_BM_CORE` — Stage 2: Self-Biased Constant-gm Cascode Core (K=4)
+- **Role & Function:** `reference_core` — Dual wide-swing cascoded K=4 constant-gm regeneration loop with gm*ro supply shielding.
+- **Port Interface:** Inputs: `V_NCAS, V_PCAS` | Outputs: `VBN, VBP` | Supplies: `VDD, VSS`
+- **Devices:** MP_1, MP_2, MP_C1, MP_C2, MN_C1, MN_C2, MN_1, MN_2, R_BIAS
+- **Stage Operating Summary:** 8 active MOSFETs | Min Vds-Vdsat = 79.7 mV | Avg gm/Id = 13.3 1/V
+
+### Figure 4: Module I_BM_CORE Virtuoso Schematic — Stage 2: Self-Biased Constant-gm Cascode Core (K=4) (c07_bm_bm_core)
+*Live Cadence Virtuoso schematic of `c07_bm_bm_core` (MP_1, MP_2, MP_C1, MP_C2, MN_C1, MN_C2, MN_1, MN_2, R_BIAS, 0 schCheck errors).*
+
+![Figure 4: Module I_BM_CORE Virtuoso Schematic — Stage 2: Self-Biased Constant-gm Cascode Core (K=4) (c07_bm_bm_core)](figures/c07_bm_bm_core.png)
+
+### 2.3 Module `I_OUT_MIR` — Stage 3: Cascoded Reference Current Output
+- **Role & Function:** `gain_stage` — High-Rout cascoded PMOS output current source delivering supply-immune I_ref.
+- **Port Interface:** Inputs: `VBP, V_PCAS` | Outputs: `IOUT_SENS` | Supplies: `VDD, VSS`
+- **Devices:** MP_O1, MP_OUT
+- **Stage Operating Summary:** 2 active MOSFETs | Min Vds-Vdsat = 83.9 mV | Avg gm/Id = 11.5 1/V
+
+### Figure 5: Module I_OUT_MIR Virtuoso Schematic — Stage 3: Cascoded Reference Current Output (c07_bm_out_mir)
+*Live Cadence Virtuoso schematic of `c07_bm_out_mir` (MP_O1, MP_OUT, 0 schCheck errors).*
+
+![Figure 5: Module I_OUT_MIR Virtuoso Schematic — Stage 3: Cascoded Reference Current Output (c07_bm_out_mir)](figures/c07_bm_out_mir.png)
 
 ## 3. Target vs. Achieved Specifications & Multi-Corner Signoff
 
 | Metric | Target | Achieved | Abs. Margin | Margin (%) | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `i_ref_err_pct` | <= 10 % | **7.585 %** | 2.415 % | +24.1% | PASS |
-| `line_sens_pct_v` | <= 12 %/V | **17.37 %/V** | -5.372 %/V | -44.8% | FAIL |
-| `p_dc_w` | <= 150.0 uW | **67.2 uW** | 82.8 uW | +55.2% | PASS |
-| `min_sat_margin_v` | >= 45.0 mV | **0.2917 V** | 246.7 mV | +548.2% | PASS |
+| `i_ref_err_pct` | <= 10 % | **4.224 %** | 5.776 % | +57.8% | PASS |
+| `line_sens_pct_v` | <= 12 %/V | **2.283 %/V** | 9.717 %/V | +81.0% | PASS |
+| `p_dc_w` | <= 150.0 uW | **93.5 uW** | 56.5 uW | +37.6% | PASS |
+| `min_sat_margin_v` | >= 45.0 mV | **79.7 mV** | 34.7 mV | +77.0% | PASS |
 
 ## 4. Cadence ADE L / ViVA Result Graphs & Simulated Waveforms
 
 Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViVA XL and live Spectre PSF data (including multi-corner PVT overlays where simulated).
 
-### Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph
+### Figure 6: Cadence Virtuoso ADE L / ViVA Result Graph
 *Authentic waveform graph exported directly from Cadence Virtuoso ADE L / ViVA XL (vb_adel_viva_07_beta_multiplier.png).*
 
-![Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph](figures/vb_adel_viva_07_beta_multiplier.png)
+![Figure 6: Cadence Virtuoso ADE L / ViVA Result Graph](figures/vb_adel_viva_07_beta_multiplier.png)
 
-### Figure 4: Spectre DC Sweep Characteristic
+### Figure 7: Spectre DC Sweep Characteristic
 *Measured directly from winning iteration PSF ASCII DC sweep simulation data.*
 
-![Figure 4: Spectre DC Sweep Characteristic](figures/dc_sweep.png)
+![Figure 7: Spectre DC Sweep Characteristic](figures/dc_sweep.png)
 
 
 ## 5. Transistor Operating Points, Headroom & Manufacturability
 
-Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Referred Thermal Noise: N/A nV/sqrt(Hz)
+Worst Pelgrom sigma_Vth: 3.72 mV | Worst Current Mismatch: 5.0% | Est. Input-Referred Thermal Noise: 5.72 nV/sqrt(Hz)
 
 | Device | Module | Region | Id | gm | gm/Id | gm*ro | Vds - Vdsat | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `MN_1` | `I_CORE` | saturation | 18.4 uA | 233.2 uS | 12.7 1/V | 114.6 | 291.7 mV | SAT OK |
-| `MN_2` | `I_CORE` | subthreshold | 19.0 uA | 361.1 uS | 19.0 1/V | 218.4 | 533.1 mV | SAT OK |
-| `MP_1` | `I_CORE` | saturation | 18.6 uA | 145.6 uS | 7.8 1/V | 207.4 | 585.1 mV | SAT OK |
-| `MP_2` | `I_CORE` | saturation | 18.4 uA | 144.0 uS | 7.8 1/V | 145.4 | 307.1 mV | SAT OK |
-| `MP_OUT` | `I_CORE` | saturation | 18.6 uA | 145.1 uS | 7.8 1/V | 187.0 | 488.0 mV | SAT OK |
+| `MN_1` | `I_BM_CORE` | saturation | 19.2 uA | 214.7 uS | 11.2 1/V | 31.0 | 116.3 mV | SAT OK |
+| `MN_2` | `I_BM_CORE` | saturation | 19.1 uA | 344.7 uS | 18.0 1/V | 34.7 | 91.0 mV | SAT OK |
+| `MP_1` | `I_BM_CORE` | saturation | 19.2 uA | 178.4 uS | 9.3 1/V | 23.7 | 84.8 mV | SAT OK |
+| `MP_2` | `I_BM_CORE` | saturation | 19.1 uA | 177.9 uS | 9.3 1/V | 22.7 | 79.7 mV | SAT OK |
+| `MP_OUT` | `I_OUT_MIR` | saturation | 19.2 uA | 262.5 uS | 13.7 1/V | 56.0 | 309.4 mV | SAT OK |
+| `MN_C1` | `I_BM_CORE` | saturation | 19.2 uA | 300.1 uS | 15.7 1/V | 32.4 | 91.3 mV | SAT OK |
+| `MN_C2` | `I_BM_CORE` | saturation | 19.1 uA | 306.2 uS | 16.0 1/V | 58.1 | 361.8 mV | SAT OK |
+| `MP_C1` | `I_BM_CORE` | saturation | 19.2 uA | 263.2 uS | 13.7 1/V | 61.2 | 364.3 mV | SAT OK |
+| `MP_C2` | `I_BM_CORE` | saturation | 19.1 uA | 257.6 uS | 13.5 1/V | 29.6 | 94.1 mV | SAT OK |
+| `MN_BP` | `I_WS_BIAS` | saturation | 10.2 uA | 114.3 uS | 11.2 1/V | 49.9 | 364.4 mV | SAT OK |
+| `MN_BN` | `I_WS_BIAS` | saturation | 10.2 uA | 53.5 uS | 5.2 1/V | 58.2 | 356.9 mV | SAT OK |
+| `MP_O1` | `I_OUT_MIR` | saturation | 19.2 uA | 178.3 uS | 9.3 1/V | 23.6 | 83.9 mV | SAT OK |
+| `MP_BN` | `I_WS_BIAS` | saturation | 10.2 uA | 95.4 uS | 9.3 1/V | 51.2 | 355.2 mV | SAT OK |
+| `MP_BP` | `I_WS_BIAS` | saturation | 10.2 uA | 46.4 uS | 4.5 1/V | 79.3 | 335.5 mV | SAT OK |
 
-### Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard
+### Figure 8: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard
 *Device-by-device saturation margin vs. spec threshold alongside inversion regime (gm/Id) and intrinsic gain (gm*ro).*
 
-![Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard](figures/op_headroom.png)
+![Figure 8: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard](figures/op_headroom.png)
 
 ## 6. Winning Device Sizing, Bound Audit & Next Engineering Actions
 
 | Parameter | Initial | Winning Final | Change (%) | Bounds | Bound Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `w_n` | `12u` | **21.56u** | +79.7% | [1u, 40u] | INTERIOR |
-| `l_n` | `1.8u` | **4u** | +122.2% | [200n, 4u] | NEAR UPPER |
-| `w_p` | `24u` | **24u** | +0.0% | [2u, 80u] | INTERIOR |
-| `l_p` | `1.8u` | **4u** | +122.2% | [200n, 4u] | NEAR UPPER |
-| `r_bias` | `4.5k` | **4.18k** | -7.1% | [500, 50k] | INTERIOR |
+| `w_n` | `2.4u` | **1.97u** | -17.9% | [800n, 20u] | INTERIOR |
+| `l_n` | `450n` | **450n** | +0.0% | [150n, 2.5u] | INTERIOR |
+| `w_p` | `4.8u` | **3.93u** | -18.1% | [1.5u, 40u] | INTERIOR |
+| `l_p` | `450n` | **450n** | +0.0% | [150n, 2.5u] | INTERIOR |
+| `r_bias` | `3.2k` | **4.44k** | +38.8% | [500, 25k] | INTERIOR |
 
 ### Recommended Engineering Next Actions
-- Close nominal hard-spec gap on `line_sens_pct_v` (achieved 17.37 %/V vs. target <= 12 %/V).
-- Parameter `l_n` is near its upper bound (4u vs max 4u); expanding this bound may unlock extra margin.
-- Parameter `l_p` is near its upper bound (4u vs max 4u); expanding this bound may unlock extra margin.
+- All nominal hard specifications pass with comfortable margin — proceed to PVT corner sweep, Virtuoso layout/PEX, and Monte Carlo mismatch signoff.

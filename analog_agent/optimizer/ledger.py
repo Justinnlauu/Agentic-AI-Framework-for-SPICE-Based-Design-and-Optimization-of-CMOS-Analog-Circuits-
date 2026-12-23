@@ -131,8 +131,10 @@ class ProjectLedger:
             records.append(IterationRecord.model_validate_json(line))
         self._records_cache = records
         self._ledger_sig = sig
-        valid = [r for r in records if r.sim_ok and r.digest is not None]
-        self._best_cache = min(valid, key=self._rank_key) if valid else None
+        cand_pool = [r for r in records if r.sim_ok and r.digest is not None and r.phase != "signoff"]
+        if not cand_pool:
+            cand_pool = [r for r in records if r.sim_ok and r.digest is not None]
+        self._best_cache = min(cand_pool, key=self._effective_rank_key) if cand_pool else None
         return list(records)
 
     def next_iter_id(self) -> int:
@@ -174,6 +176,25 @@ class ProjectLedger:
             rec.digest.scalar_score,
         )
 
+    def _effective_rank_key(self, rec: IterationRecord) -> tuple[int, int, int, float, float, float]:
+        """Rank records using PVT corner pass count and holistic PPA/headroom health tie-breaking when feasible."""
+        b0, b1, b2, b3, b4 = self._rank_key(rec)
+        pvt_pass = int((rec.metadata or {}).get("pvt_corners_passed", 0))
+        if (
+            rec.sim_ok
+            and rec.digest is not None
+            and rec.digest.all_hard_passed
+            and (self._spec_cache is not None or self.spec_path.is_file())
+        ):
+            try:
+                from analog_agent.analysis.holistic_health import holistic_utility_tiebreaker
+
+                spec = self.load_spec()
+                return (b0, b1, -pvt_pass, b2, b3, holistic_utility_tiebreaker(spec, rec.params, rec.digest))
+            except Exception:
+                return (b0, b1, -pvt_pass, b2, b3, b4)
+        return (b0, b1, -pvt_pass, b2, b3, b4)
+
     def get_best_record(self) -> IterationRecord | None:
         sig = self._file_sig(self.ledger_path)
         if sig is None:
@@ -181,10 +202,12 @@ class ProjectLedger:
         if self._records_cache is not None and sig == self._ledger_sig:
             return self._best_cache
         records = self.load_records()
-        valid = [r for r in records if r.sim_ok and r.digest is not None]
-        if not valid:
+        cand_pool = [r for r in records if r.sim_ok and r.digest is not None and r.phase != "signoff"]
+        if not cand_pool:
+            cand_pool = [r for r in records if r.sim_ok and r.digest is not None]
+        if not cand_pool:
             return None
-        self._best_cache = min(valid, key=self._rank_key)
+        self._best_cache = min(cand_pool, key=self._effective_rank_key)
         return self._best_cache
 
     def get_record(self, iter_id: int) -> IterationRecord:
@@ -202,8 +225,8 @@ class ProjectLedger:
             except Exception:
                 pass
         prior_best = self.get_best_record()
-        if record.sim_ok and record.digest is not None:
-            if prior_best is None or self._rank_key(record) < self._rank_key(prior_best):
+        if record.sim_ok and record.digest is not None and record.phase != "signoff":
+            if prior_best is None or self._effective_rank_key(record) < self._effective_rank_key(prior_best):
                 record.is_best = True
             else:
                 record.is_best = False

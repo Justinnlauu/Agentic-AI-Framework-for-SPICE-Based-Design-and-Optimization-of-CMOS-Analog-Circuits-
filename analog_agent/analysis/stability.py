@@ -9,6 +9,16 @@ from analog_agent.bridge.pdk import snap_params, snap_value
 from analog_agent.schemas import AnalysisDigest, DesignSpec, ParameterSpec
 
 
+def _measured_stage2_gm(digest: AnalysisDigest | None, params: Mapping[str, float]) -> float:
+    """Return measured Stage-2 output transconductance gm2 (S) from Spectre dcOpInfo, or analytical fallback."""
+    if digest is not None:
+        for t in digest.transistors:
+            if t.inst.upper().endswith(("MP_OUT", "PM_OUT")) and t.gm_s is not None and float(t.gm_s) > 1e-6:
+                return float(t.gm_s)
+    w_op = float(params.get("w_out_p", 24e-6))
+    return 2.4e-3 * math.sqrt(max(w_op / 24e-6, 0.1))
+
+
 def diagnose_stability(
     digest: AnalysisDigest,
     spec: DesignSpec,
@@ -65,15 +75,13 @@ def diagnose_stability(
             }
         )
 
-    # Estimate RHP-zero optimal Rz for two-stage Miller op-amp when applicable
+    # Estimate LHP-zero pole-canceling Rz for two-stage Miller op-amp using real measured gm2
     rz_opt_est: float | None = None
     if "r_z" in params and "c_c" in params:
         c_load = float(spec.testbench_vars.get("c_load", 2.0e-12))
         c_c = max(float(params["c_c"]), 50e-15)
-        # Estimate gm2 from stage-2 width/bias (nominal ~2.4 mS at w_out_p=24u)
-        w_op = float(params.get("w_out_p", 24e-6))
-        gm2_est = 2.4e-3 * math.sqrt(max(w_op / 24e-6, 0.1))
-        rz_opt_est = (1.0 / max(gm2_est, 1e-4)) * (1.0 + c_load / c_c)
+        gm2_est = _measured_stage2_gm(digest, params)
+        rz_opt_est = (1.0 / max(gm2_est, 1e-5)) * (1.0 + c_load / c_c)
 
     return {
         "circuit_type": spec.circuit_type,
@@ -107,26 +115,42 @@ def propose_stability_compensation_moves(
     diag = diagnose_stability(digest, spec, base)
     failed_metrics = {m.metric for m in digest.margins if m.hard and not m.passed}
 
-    # 1. Two-Stage Miller Op-Amp: co-tune Cc (toward >= 0.45*CL pole-split) & Rz at the NEW Cc
-    if "miller" in ct and "phase_margin_deg" in failed_metrics:
+    # 1. Two-Stage Miller Op-Amp: co-tune Cc & LHP-zero Rz = (1/gm2)*(1 + CL/Cc) using measured gm2
+    if "miller" in ct and ("phase_margin_deg" in failed_metrics or "gain_db" in failed_metrics):
         c_load = float(spec.testbench_vars.get("c_load", 2.0e-12))
-        w_op = float(base.get("w_out_p", 24e-6))
-        gm2_est = 2.4e-3 * math.sqrt(max(w_op / 24e-6, 0.1))
-        if "r_z" in pmap or "c_c" in pmap:
+        gm2_est = _measured_stage2_gm(digest, base)
+        if "phase_margin_deg" in failed_metrics and ("r_z" in pmap or "c_c" in pmap):
             cand = dict(base)
             if "c_c" in pmap and "ugbw_hz" not in failed_metrics:
                 cc_target = max(base["c_c"] * (1.0 + step_frac), 0.45 * c_load)
                 cand["c_c"] = snap_value(0.35 * base["c_c"] + 0.65 * cc_target, pmap["c_c"])
             cc_eff = max(float(cand.get("c_c", base.get("c_c", 1.0e-12))), 50e-15)
-            rz_opt = (1.0 / max(gm2_est, 1e-4)) * (1.0 + c_load / cc_eff)
+            rz_opt = (1.0 / max(gm2_est, 1e-5)) * (1.0 + c_load / cc_eff)
             if "r_z" in pmap:
-                cand["r_z"] = snap_value(0.35 * base["r_z"] + 0.65 * rz_opt, pmap["r_z"])
+                cand["r_z"] = snap_value(rz_opt, pmap["r_z"])
             moves.append((
                 snap_params(cand, spec.parameters),
-                f"Miller stability skill: widen pole split (Cc={cc_eff*1e12:.2f} pF) & tune Rz toward RHP-zero null ({rz_opt:.0f} Ohm)",
+                f"Miller LHP-zero pole-cancellation skill: Cc={cc_eff*1e12:.2f} pF & Rz={rz_opt:.0f} Ohm ((1+CL/Cc)/gm2)",
                 "phase_margin_deg",
             ))
-        if "w_out_p" in pmap and "p_dc_w" not in failed_metrics:
+        if "gain_db" in failed_metrics and "r_z" in pmap and ("l_in" in pmap or "l_load" in pmap):
+            cand_gl = dict(base)
+            scale_l = 1.0 + step_frac
+            if "l_in" in pmap:
+                cand_gl["l_in"] = snap_value(base["l_in"] * scale_l, pmap["l_in"])
+            if "l_load" in pmap:
+                cand_gl["l_load"] = snap_value(base["l_load"] * scale_l, pmap["l_load"])
+            cc_eff = max(float(base.get("c_c", 1.0e-12)), 50e-15)
+            # Lengthening l_load reduces gm2 ~ 1/sqrt(scale_l); scale LHP-zero Rz to cancel fp2 simultaneously
+            gm2_new = gm2_est / math.sqrt(scale_l)
+            rz_opt = (1.0 / max(gm2_new, 1e-5)) * (1.0 + c_load / cc_eff)
+            cand_gl["r_z"] = snap_value(rz_opt, pmap["r_z"])
+            moves.append((
+                snap_params(cand_gl, spec.parameters),
+                f"Miller coupled gain+LHP-zero skill: co-lengthen (l_in, l_load) x{scale_l:.2f} + track Rz={rz_opt:.0f} Ohm",
+                "gain_db",
+            ))
+        if "phase_margin_deg" in failed_metrics and "w_out_p" in pmap and "p_dc_w" not in failed_metrics:
             cand = dict(base)
             cand["w_out_p"] = snap_value(base["w_out_p"] * (1.0 + step_frac), pmap["w_out_p"])
             moves.append((
@@ -177,20 +201,20 @@ def propose_stability_compensation_moves(
         # Clamp measured Vth to physically sane CMOS range
         vth_n = max(0.18, min(0.55, vth_n))
         vth_p = max(0.18, min(0.55, vth_p))
-        vov_tail = 0.14 if n_vths else 0.17
+        vov_tail = 0.08 if n_vths else 0.14
         ideal_biases = (
             {
-                "v_bn": vth_n + vov_tail,
-                "v_bncas": min(vdd - 0.25, vth_n + 0.54 if n_vths else 0.35 + 0.43),
-                "v_bpcas": max(0.25, vdd - (vth_p + 0.44 if p_vths else 0.35 + 0.40)),
-                "v_bp": vdd - (vth_p + 0.18),
+                "v_bn": vth_n + 0.04,
+                "v_bncas": min(vdd - 0.32, vth_n + 0.37 if n_vths else 0.74),
+                "v_bpcas": max(0.25, vdd - (vth_p + 0.42 if p_vths else 0.75)),
+                "v_bp": vdd - (vth_p + 0.16),
             }
             if "telescopic" in ct
             else {
                 "v_bn": vth_n + vov_tail,
-                "v_bpfold": vdd - (vth_p + 0.20),
-                "v_bpcas": max(0.25, vdd - (vth_p + 0.48 if p_vths else 0.35 + 0.45)),
-                "v_bncas": min(vdd - 0.35, vth_n + 0.36 if n_vths else 0.35 + 0.33),
+                "v_bpfold": vdd - (vth_p + 0.17),
+                "v_bpcas": max(0.25, vdd - (vth_p + 0.47 if p_vths else 0.80)),
+                "v_bncas": min(vdd - 0.48, vth_n + 0.24 if n_vths else 0.63),
             }
         )
         # Coupled move pulling all cascode bias voltages 65% toward measured-Vth headroom centers

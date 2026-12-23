@@ -1,18 +1,19 @@
 # suite_11_subthreshold_2t_ref — Circuit Summary & Verification Report
 
-Status: NEAR-PASS / PARTIAL (SVS = 5.4987) | Topology: subthreshold_2t_ref (tier3, D = 4) | Process: 65 nm CMOS GP | Generated: 2026-12-21 11:36 UTC
+Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: subthreshold_2t_ref (tier3, D = 4) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:07 UTC
 
 ## 1. Executive Verification & Figure-of-Merit Scorecard
 
 | Key Performance Indicator | Value |
 | :--- | :--- |
-| Nominal Spec Signoff | NEAR-PASS / PARTIAL (SVS = 5.4987) |
-| Evaluations to Best Design | Iteration #17 / 18 total evaluations |
-| SVS Convergence (Init -> Best) | 8.5202 -> 5.4987 |
-| Worst-Case Saturation Margin (Vds - Vdsat) | 202.2 mV |
-| Total Active Gate Area (W*L) | 82.10 um^2 |
+| Nominal Spec Signoff | CONVERGED (ALL HARD SPECS PASSED) |
+| Evaluations to Best Design | Iteration #7 / 7 total evaluations |
+| SVS Convergence (Init -> Best) | 2.7972 -> 0.0000 |
+| Worst-Case Saturation Margin (Vds - Vdsat) | 285.0 mV |
+| Total Active Gate Area (W*L) | 16.64 um^2 |
 | Multi-Corner PVT Verification | Not run |
-| Post-Signoff +/-5% Width Sensitivity Retention | 0% |
+| Holistic Design Health Score (DHS) | **99.3 / 100 (Grade A+)** — Headroom 100, Area 97, Power 100, Bounds 100 |
+| Post-Signoff +/-5% Width Sensitivity Retention | 100% |
 
 ## 2. Modular Circuit Architecture & Per-Module Schematic Breakdown
 
@@ -26,13 +27,13 @@ Modularity Gate: Recommended modular hierarchy (tier3, 2 devices, D=4): separati
 
 | Module Instance | Functional Block | Role | Devices | Interface (In -> Out) | Active Devices / Bias Current |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `I_CORE` | Core Stage (subthreshold_2t_ref) | `input_stage` | M_TOP, M_BOT | VIN / IREF -> VOUT / IOUT | 2 MOS (max Id = 0.0 uA) |
+| `I_CORE` | Core Stage (subthreshold_2t_ref) | `input_stage` | M_TOP, M_BOT | VIN / IREF -> VOUT / IOUT | 2 MOS (max Id = 0.47 nA) |
 
 ### 2.1 Module `I_CORE` — Core Stage (subthreshold_2t_ref)
 - **Role & Function:** `input_stage` — Single-stage CMOS subthreshold_2t_ref core (2 active devices).
 - **Port Interface:** Inputs: `VIN / IREF` | Outputs: `VOUT / IOUT` | Supplies: `VDD, VSS`
 - **Devices:** M_TOP, M_BOT
-- **Stage Operating Summary:** 2 active MOSFETs | Min Vds-Vdsat = 202.2 mV | Avg gm/Id = 29.0 1/V
+- **Stage Operating Summary:** 2 active MOSFETs | Min Vds-Vdsat = 285.0 mV | Avg gm/Id = 29.4 1/V
 
 ### Figure 2: Module I_CORE Virtuoso Schematic — Core Stage (subthreshold_2t_ref) (c11_subthreshold_2t_ref)
 *Live Cadence Virtuoso schematic of `c11_subthreshold_2t_ref` (M_TOP, M_BOT, 0 schCheck errors).*
@@ -43,11 +44,11 @@ Modularity Gate: Recommended modular hierarchy (tier3, 2 devices, D=4): separati
 
 | Metric | Target | Achieved | Abs. Margin | Margin (%) | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `v_ref_v` | >= 200.0 mV | **236.0 mV** | 36.0 mV | +18.0% | PASS |
-| `temp_tc_ppm` | <= 60 ppm/C | **342.3 ppm/C** | -282.3 ppm/C | -470.4% | FAIL |
-| `line_reg_mv_v` | <= 15 mV/V | **26.92 mV/V** | -11.92 mV/V | -79.4% | FAIL |
-| `p_dc_w` | <= 5.0 uW | **0.0 uW** | 5.0 uW | +99.4% | PASS |
-| `min_sat_margin_v` | >= 100.0 mV | **202.2 mV** | 102.2 mV | +102.2% | PASS |
+| `v_ref_v` | >= 200.0 mV | **0.3214 V** | 121.4 mV | +60.7% | PASS |
+| `temp_tc_ppm` | <= 60 ppm/C | **41.85 ppm/C** | 18.15 ppm/C | +30.2% | PASS |
+| `line_reg_mv_v` | <= 15 mV/V | **0.9553 mV/V** | 14.04 mV/V | +93.6% | PASS |
+| `p_dc_w` | <= 5.0 uW | **0.57 nW** | 5.0 uW | +100.0% | PASS |
+| `min_sat_margin_v` | >= 100.0 mV | **0.285 V** | 185.0 mV | +185.0% | PASS |
 
 ## 4. Cadence ADE L / ViVA Result Graphs & Simulated Waveforms
 
@@ -66,12 +67,12 @@ Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViV
 
 ## 5. Transistor Operating Points, Headroom & Manufacturability
 
-Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Referred Thermal Noise: N/A nV/sqrt(Hz)
+Worst Pelgrom sigma_Vth: 1.09 mV | Worst Current Mismatch: 1.47% | Est. Input-Referred Thermal Noise: 50.5 nV/sqrt(Hz)
 
 | Device | Module | Region | Id | gm | gm/Id | gm*ro | Vds - Vdsat | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `M_TOP` | `I_CORE` | subthreshold | 0.0 uA | 0.6 uS | 30.2 1/V | 51.3 | 935.5 mV | SAT OK |
-| `M_BOT` | `I_CORE` | subthreshold | 0.0 uA | 0.7 uS | 27.9 1/V | 388.2 | 202.2 mV | SAT OK |
+| `M_TOP` | `I_CORE` | cutoff | 0.47 nA | 0.0 uS | 29.8 1/V | 555.8 | 829.8 mV | SAT OK |
+| `M_BOT` | `I_CORE` | subthreshold | 0.47 nA | 0.0 uS | 29.1 1/V | 109.4 | 285.0 mV | SAT OK |
 
 ### Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard
 *Device-by-device saturation margin vs. spec threshold alongside inversion regime (gm/Id) and intrinsic gain (gm*ro).*
@@ -82,12 +83,10 @@ Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Refe
 
 | Parameter | Initial | Winning Final | Change (%) | Bounds | Bound Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `w_top` | `2u` | **2.11u** | +5.5% | [400n, 40u] | INTERIOR |
-| `l_top` | `4u` | **10u** | +150.0% | [500n, 10u] | NEAR UPPER |
-| `w_bot` | `20u` | **20u** | +0.0% | [400n, 80u] | INTERIOR |
-| `l_bot` | `1u` | **3.05u** | +205.0% | [500n, 10u] | INTERIOR |
+| `w_top` | `2.4u` | **3.435u** | +43.1% | [800n, 30u] | INTERIOR |
+| `l_top` | `3u` | **3u** | +0.0% | [500n, 10u] | INTERIOR |
+| `w_bot` | `4.5u` | **2.11u** | -53.1% | [800n, 30u] | INTERIOR |
+| `l_bot` | `3u` | **3u** | +0.0% | [500n, 10u] | INTERIOR |
 
 ### Recommended Engineering Next Actions
-- Close nominal hard-spec gap on `temp_tc_ppm` (achieved 342.3 ppm/C vs. target <= 60 ppm/C).
-- Close nominal hard-spec gap on `line_reg_mv_v` (achieved 26.92 mV/V vs. target <= 15 mV/V).
-- Parameter `l_top` is near its upper bound (10u vs max 10u); expanding this bound may unlock extra margin.
+- All nominal hard specifications pass with comfortable margin — proceed to PVT corner sweep, Virtuoso layout/PEX, and Monte Carlo mismatch signoff.

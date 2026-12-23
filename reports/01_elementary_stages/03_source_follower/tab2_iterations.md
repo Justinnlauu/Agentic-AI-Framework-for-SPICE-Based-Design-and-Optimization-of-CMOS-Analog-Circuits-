@@ -1,6 +1,6 @@
 # suite_03_source_follower — Iteration Log & Engineering Rationale
 
-Total Optimization Iterations: 1 | Accepted Improvements: 1 (100%) | Post-Signoff Probes: 2 | Best Iteration: #3 (SVS = 0.0000)
+Total Optimization Iterations: 1 | Accepted Improvements: 1 (100%) | Post-Signoff Probes: 2 | Best Iteration: #1 (SVS = 0.0000)
 
 ## 1. Convergence & Parameter Evolution Overview
 

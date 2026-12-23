@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Total Optimization Iterations: 5 | Accepted Improvements: 5 (100%) | Post-Signoff Probes: 2 | Best Iteration: #7 (SVS = 0.0000)"
+    "text": "Total Optimization Iterations: 8 | Accepted Improvements: 8 (100%) | Post-Signoff Probes: 2 | Best Iteration: #8 (SVS = 0.0000)"
   },
   {
     "op": "heading",
@@ -20,7 +20,7 @@
   },
   {
     "op": "append",
-    "text": "Closed-loop trajectory across 5 evaluations and final hard specification margins."
+    "text": "Closed-loop trajectory across 8 evaluations and final hard specification margins."
   },
   {
     "op": "insert-image",
@@ -63,8 +63,8 @@
       ],
       [
         "physics",
-        "4",
-        "4",
+        "7",
+        "7",
         "0.0000"
       ],
       [
@@ -146,19 +146,49 @@
       ],
       [
         "6",
+        "physics",
+        "min_sat_margin_v",
+        "v_bn: 455m -> 435m",
+        "0.0000",
+        "+0.0000",
+        "BEST",
+        "Holistic headroom polish: lower v_bn (-20 mV) to expand MN_TAIL Vds-Vdsat (53.2 mV)"
+      ],
+      [
+        "7",
+        "physics",
+        "min_sat_margin_v",
+        "v_bn: 435m -> 415m",
+        "0.0000",
+        "+0.0000",
+        "BEST",
+        "Holistic headroom polish: lower v_bn (-20 mV) to expand MN_TAIL Vds-Vdsat (77.5 mV)"
+      ],
+      [
+        "8",
+        "physics",
+        "fom_gbw_per_mw",
+        "w_in: 12.5u -> 11.25u; w_load: 8u -> 7.2u; w_tail: 12u -> 10.8u",
+        "0.0000",
+        "+0.0000",
+        "BEST",
+        "Holistic area compression: co-scale widths by 0.90x to reduce active gate area (12.5 um^2) & parasitic Cgs"
+      ],
+      [
+        "9",
         "signoff",
         "nominal_signoff_retention",
-        "w_in: 12.5u -> 13.13u; w_load: 8u -> 8.4u; w_tail: 12u -> 12.6u",
+        "w_in: 11.25u -> 11.81u; w_load: 7.2u -> 7.56u; w_tail: 10.8u -> 11.34u",
         "0.0000",
         "+0.0000",
         "SIGNOFF",
         "signoff_sensitivity_+5pct"
       ],
       [
-        "7",
+        "10",
         "signoff",
         "nominal_signoff_retention",
-        "w_in: 12.5u -> 11.88u; w_load: 8u -> 7.6u; w_tail: 12u -> 11.4u",
+        "w_in: 11.25u -> 10.69u; w_load: 7.2u -> 6.84u; w_tail: 10.8u -> 10.26u",
         "0.0000",
         "+0.0000",
         "BEST",
@@ -239,6 +269,48 @@
       "Targeted Metric: gain_db",
       "Parameter Update: l_in: 180n -> 200n, l_load: 250n -> 280n",
       "Rationale: Coupled gain skill: co-lengthen (l_in, l_load) by 1.12x (+0.5 dB needed) to raise NMOS+PMOS ro",
+      "Remaining Gaps: None \u2014 all hard specifications met!"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Iteration 6 (SVS = 0.0000, Hard Specs Passed: 6/6)",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Targeted Metric: min_sat_margin_v",
+      "Parameter Update: v_bn: 455m -> 435m",
+      "Rationale: Holistic headroom polish: lower v_bn (-20 mV) to expand MN_TAIL Vds-Vdsat (53.2 mV)",
+      "Remaining Gaps: None \u2014 all hard specifications met!"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Iteration 7 (SVS = 0.0000, Hard Specs Passed: 6/6)",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Targeted Metric: min_sat_margin_v",
+      "Parameter Update: v_bn: 435m -> 415m",
+      "Rationale: Holistic headroom polish: lower v_bn (-20 mV) to expand MN_TAIL Vds-Vdsat (77.5 mV)",
+      "Remaining Gaps: None \u2014 all hard specifications met!"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Iteration 8 (SVS = 0.0000, Hard Specs Passed: 6/6)",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Targeted Metric: fom_gbw_per_mw",
+      "Parameter Update: w_in: 12.5u -> 11.25u, w_load: 8u -> 7.2u, w_tail: 12u -> 10.8u",
+      "Rationale: Holistic area compression: co-scale widths by 0.90x to reduce active gate area (12.5 um^2) & parasitic Cgs",
       "Remaining Gaps: None \u2014 all hard specifications met!"
     ]
   }

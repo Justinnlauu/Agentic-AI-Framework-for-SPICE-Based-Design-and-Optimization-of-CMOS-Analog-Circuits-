@@ -1,11 +1,11 @@
 # tier2_miller_opamp — Iteration Log & Engineering Rationale
 
-Total Optimization Iterations: 25 | Accepted Improvements: 9 (36%) | Post-Signoff Probes: 0 | Best Iteration: #13 (SVS = 0.0116)
+Total Optimization Iterations: 40 | Accepted Improvements: 12 (30%) | Post-Signoff Probes: 16 | Best Iteration: #52 (SVS = 0.0000)
 
 ## 1. Convergence & Parameter Evolution Overview
 
 ### Figure 1: Optimization SVS Convergence & Spec Compliance Margins
-*Closed-loop trajectory across 25 evaluations and final hard specification margins.*
+*Closed-loop trajectory across 40 evaluations and final hard specification margins.*
 
 ![Figure 1: Optimization SVS Convergence & Spec Compliance Margins](figures/svs_convergence.png)
 
@@ -19,7 +19,9 @@ Total Optimization Iterations: 25 | Accepted Improvements: 9 (36%) | Post-Signof
 | Phase | Evals | Accepted (Best) | Best SVS Reached |
 | :--- | :--- | :--- | :--- |
 | `smoke` | 1 | 1 | 4.6815 |
-| `physics` | 24 | 8 | 0.0116 |
+| `physics` | 38 | 11 | 0.0000 |
+| `optimizer` | 1 | 0 | 0.0413 |
+| `signoff` | 16 | 0 | 0.0000 |
 
 ## 2. Complete Iteration-by-Iteration Change Table
 
@@ -50,6 +52,37 @@ Total Optimization Iterations: 25 | Accepted Improvements: 9 (36%) | Post-Signof
 | 23 | `physics` | `gain_db` | `v_bn: 420m -> 390m` | 0.0857 | +0.0741 | **rejected** | gain_db below target (59.30 vs 60.0): increase channel length L to boost output resistance ro = 1/gds (intrinsic gain gm/gds), or widen i... |
 | 24 | `physics` | `gain_db` | `v_bn: 420m -> 360m` | 0.2995 | +0.2879 | **rejected** | gain_db below target (59.30 vs 60.0): increase channel length L to boost output resistance ro = 1/gds (intrinsic gain gm/gds), or widen i... |
 | 25 | `physics` | `gain_db` | `l_in: 530n -> 450n` | 0.0129 | +0.0013 | **rejected** | Reverse probe on l_in: gain_db below target (59.30 vs 60.0): increase channel length L to boost output resistance ro = 1/gds (intrinsic g... |
+| 26 | `optimizer` | `gain_db` | `c_c: 1p -> 1.05p; l_in: 530n -> 680n; l_load: 475n -> 620n; r_z: 1.5k -> 2.7k ...` | 0.0413 | +0.0297 | **rejected** | PVT guardband + holistic area polish: co-lengthen (l_in=680n, l_load=620n) & tune Rz=2.7k for >62 dB & >68 deg PM across ss/85C at <43 um... |
+| 27 | `physics` | `gain_db` | `c_c: 1p -> 950f; l_in: 530n -> 520n; l_load: 475n -> 480n; r_z: 1.5k -> 2.9k ...` | 0.0134 | +0.0018 | **rejected** | Miller coupled gain + LHP-zero pole-cancellation + compact area centering (Cc=0.95p, Rz=2.9k, Area=32.8um^2) |
+| 28 | `physics` | `gain_db` | `c_c: 1p -> 950f; l_in: 530n -> 620n; l_load: 475n -> 580n; r_z: 1.5k -> 3.1k ...` | 0.0000 | -0.0116 | **BEST** | Miller PVT-guardbanded gain+PM boost (l_in=620n, l_load=580n, Rz=3.1k, Area=36.8um^2) |
+| 29 | `physics` | `gain_db` | `c_c: 1p -> 950f; l_in: 530n -> 680n; l_load: 475n -> 640n; r_z: 1.5k -> 3.2k ...` | 0.0120 | +0.0120 | **rejected** | Miller PVT-guardbanded high-ro + LHP-zero centering (l_in=680n, l_load=640n, Rz=3.2k, Area=39.9um^2) |
+| 30 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 12.6u; w_load: 6u -> 6.3u; w_out_n: 10.5u -> 11.03u; w_out_p: 16.5u -> 17.33u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 31 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 11.4u; w_load: 6u -> 5.7u; w_out_n: 10.5u -> 9.975u; w_out_p: 16.5u -> 15.68u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 32 | `physics` | `gain_db` | `c_c: 950f -> 1.1p; l_in: 620n -> 680n; r_z: 3.1k -> 2.5k; v_bn: 440m -> 450m ...` | 1.4266 | +1.4266 | **rejected** | PVT guardband auto-centering: boost gm1 (w_in=26u, l_in=680n) & fp2 (w_out_p=28u, Cc=1.1p, Rz=2.5k) for ss/85C margin |
+| 33 | `physics` | `gain_db` | `c_c: 950f -> 1.15p; l_in: 620n -> 720n; l_load: 580n -> 600n; r_z: 3.1k -> 2.3k ...` | 2.3321 | +2.3321 | **rejected** | PVT guardband auto-centering v2: high-gm1 + wide-fp2 + LHP-zero (w_in=28u, l_in=720n, l_load=600n, w_out_p=32u, Cc=1.15p, Rz=2.3k) |
+| 34 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 12.6u; w_load: 6u -> 6.3u; w_out_n: 10.5u -> 11.03u; w_out_p: 16.5u -> 17.33u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 35 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 11.4u; w_load: 6u -> 5.7u; w_out_n: 10.5u -> 9.975u; w_out_p: 16.5u -> 15.68u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 36 | `physics` | `gain_db` | `c_c: 950f -> 900f; l_in: 620n -> 660n; r_z: 3.1k -> 2.65k; w_in: 12u -> 20u ...` | 0.0309 | +0.0309 | **rejected** | PVT guardband ratio-locked centering: widen w_in=20u (boost gm1 -> Av & UGBW) + 1.2x balanced stage-2 scale & LHP-zero Rz=2.65k |
+| 37 | `physics` | `gain_db` | `l_in: 620n -> 680n; r_z: 3.1k -> 2.5k; w_in: 12u -> 22u; w_load: 6u -> 7.8u ...` | 0.0077 | +0.0077 | **rejected** | PVT guardband ratio-locked centering v2: w_in=22u, l_in=680n, 1.3x balanced stage-2 scale (Cc=0.95p, Rz=2.5k) for 3/3 PVT pass |
+| 38 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 12.6u; w_load: 6u -> 6.3u; w_out_n: 10.5u -> 11.03u; w_out_p: 16.5u -> 17.33u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 39 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 11.4u; w_load: 6u -> 5.7u; w_out_n: 10.5u -> 9.975u; w_out_p: 16.5u -> 15.68u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 40 | `physics` | `gain_db` | `c_c: 950f -> 1.45p; l_in: 620n -> 840n; l_load: 580n -> 640n; r_z: 3.1k -> 1.9k ...` | 0.0000 | +0.0000 | **rejected** | PVT guardband 3-corner lock: widen pole-split Cc=1.45p + boost stage-1/2 bias (v_bn=0.455V, l_in=840n, l_load=640n, Rz=1.9k) |
+| 41 | `physics` | `gain_db` | `c_c: 950f -> 1.65p; l_in: 620n -> 880n; l_load: 580n -> 660n; r_z: 3.1k -> 1.65k ...` | 0.0000 | +0.0000 | **rejected** | PVT guardband 3-corner lock v2: Cc=1.65p + higher stage-2 gm2 (w_out_p=27.5u, w_out_n=17.5u, l_in=880n, l_load=660n, Rz=1.65k) |
+| 42 | `signoff` | `nominal_signoff_retention` | `w_in: 26u -> 27.3u; w_load: 10u -> 10.5u; w_out_n: 17.5u -> 18.38u; w_out_p: 27.5u -> 28.88u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 43 | `signoff` | `nominal_signoff_retention` | `w_in: 26u -> 24.7u; w_load: 10u -> 9.5u; w_out_n: 17.5u -> 16.62u; w_out_p: 27.5u -> 26.13u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 44 | `physics` | `gain_db` | `r_z: 3.1k -> 2.95k; v_bn: 440m -> 420m; w_in: 12u -> 17u; w_load: 6u -> 5.5u ...` | 0.1079 | +0.1079 | **rejected** | Holistic 3-corner PVT & compact-area polish: low-Vov v_bn=0.42V, w_in=17u, l_in=620n, l_load=580n, Cc=0.95p, LHP-zero Rz=2.95k (Area=47.2... |
+| 45 | `physics` | `gain_db` | `l_in: 620n -> 660n; l_load: 580n -> 600n; r_z: 3.1k -> 3.15k; v_bn: 440m -> 415m ...` | 0.1807 | +0.1807 | **rejected** | Holistic 3-corner PVT & compact-area polish v2: v_bn=0.415V, w_in=18u, l_in=660n, l_load=600n, Cc=0.95p, LHP-zero Rz=3.15k (Area=50.8um2) |
+| 46 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 12.6u; w_load: 6u -> 6.3u; w_out_n: 10.5u -> 11.03u; w_out_p: 16.5u -> 17.33u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 47 | `signoff` | `nominal_signoff_retention` | `w_in: 12u -> 11.4u; w_load: 6u -> 5.7u; w_out_n: 10.5u -> 9.975u; w_out_p: 16.5u -> 15.68u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 48 | `physics` | `gain_db` | `c_c: 950f -> 1.32p; r_z: 3.1k -> 1.95k; v_bn: 440m -> 425m; w_in: 12u -> 30.6u ...` | 0.0000 | +0.0000 | **BEST** | Constant-gm/Id 1.80x width scaling of #44 against fixed CL=2pF (v_bn=0.425V, Cc=1.32p, Rz=1.95k, Area=85.0um2) for 3/3 PVT corners |
+| 49 | `physics` | `gain_db` | `c_c: 1.32p -> 1.42p; r_z: 1.95k -> 1.8k; w_in: 30.6u -> 32.3u; w_load: 9.9u -> 10.45u ...` | 0.0000 | +0.0000 | **rejected** | Constant-gm/Id 1.90x width scaling of #44 against fixed CL=2pF (v_bn=0.425V, Cc=1.42p, Rz=1.80k, Area=89.7um2) for 3/3 PVT corners |
+| 50 | `signoff` | `nominal_signoff_retention` | `w_in: 30.6u -> 32.13u; w_load: 9.9u -> 10.39u; w_out_n: 17.8u -> 18.69u; w_out_p: 29.7u -> 31.19u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 51 | `signoff` | `nominal_signoff_retention` | `w_in: 30.6u -> 29.07u; w_load: 9.9u -> 9.405u; w_out_n: 17.8u -> 16.91u; w_out_p: 29.7u -> 28.21u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 52 | `physics` | `gain_db` | `c_c: 1.32p -> 1.48p; r_z: 1.95k -> 1.85k; w_out_n: 17.8u -> 17.65u; w_out_p: 29.7u -> 29.4u` | 0.0000 | +0.0000 | **BEST** | Constant-gm/Id 3-corner PVT lock: pole-split Cc=1.48p & LHP-zero Rz=1.85k at v_bn=0.425V (Area=84.8um2) for 3/3 PVT corners PASS |
+| 53 | `signoff` | `nominal_signoff_retention` | `w_in: 30.6u -> 32.13u; w_load: 9.9u -> 10.39u; w_out_n: 17.8u -> 18.69u; w_out_p: 29.7u -> 31.19u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 54 | `signoff` | `nominal_signoff_retention` | `w_in: 30.6u -> 29.07u; w_load: 9.9u -> 9.405u; w_out_n: 17.8u -> 16.91u; w_out_p: 29.7u -> 28.21u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
+| 55 | `signoff` | `nominal_signoff_retention` | `w_in: 30.6u -> 32.13u; w_load: 9.9u -> 10.39u; w_out_n: 17.65u -> 18.53u; w_out_p: 29.4u -> 30.87u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_+5pct |
+| 56 | `signoff` | `nominal_signoff_retention` | `w_in: 30.6u -> 29.07u; w_load: 9.9u -> 9.405u; w_out_n: 17.65u -> 16.77u; w_out_p: 29.4u -> 27.93u ...` | 0.0000 | +0.0000 | **SIGNOFF** | signoff_sensitivity_-5pct |
 
 ## 3. Accepted Milestone Engineering Walkthrough
 
@@ -106,6 +139,24 @@ Total Optimization Iterations: 25 | Accepted Improvements: 9 (36%) | Post-Signof
 - **Parameter Update:** `l_in`: `475n` -> `530n`, `l_load`: `425n` -> `475n`
 - **Rationale:** Coupled gain skill: co-lengthen (l_in, l_load) by 1.12x (+1.7 dB needed) to raise NMOS+PMOS ro
 - **Remaining Gaps:** `gain_db` (59.3 dB vs >= 60 dB)
+
+### Iteration 28 (SVS = 0.0000, Hard Specs Passed: 6/6)
+- **Targeted Metric:** `gain_db`
+- **Parameter Update:** `c_c`: `1p` -> `950f`, `l_in`: `530n` -> `620n`, `l_load`: `475n` -> `580n`, `r_z`: `1.5k` -> `3.1k`, `v_bn`: `420m` -> `440m`, `w_load`: `10u` -> `6u`
+- **Rationale:** Miller PVT-guardbanded gain+PM boost (l_in=620n, l_load=580n, Rz=3.1k, Area=36.8um^2)
+- **Remaining Gaps:** None — all hard specifications met!
+
+### Iteration 48 (SVS = 0.0000, Hard Specs Passed: 6/6)
+- **Targeted Metric:** `gain_db`
+- **Parameter Update:** `c_c`: `950f` -> `1.32p`, `r_z`: `3.1k` -> `1.95k`, `v_bn`: `440m` -> `425m`, `w_in`: `12u` -> `30.6u`, `w_load`: `6u` -> `9.9u`, `w_out_n`: `10.5u` -> `17.8u`
+- **Rationale:** Constant-gm/Id 1.80x width scaling of #44 against fixed CL=2pF (v_bn=0.425V, Cc=1.32p, Rz=1.95k, Area=85.0um2) for 3/3 PVT corners
+- **Remaining Gaps:** None — all hard specifications met!
+
+### Iteration 52 (SVS = 0.0000, Hard Specs Passed: 6/6)
+- **Targeted Metric:** `gain_db`
+- **Parameter Update:** `c_c`: `1.32p` -> `1.48p`, `r_z`: `1.95k` -> `1.85k`, `w_out_n`: `17.8u` -> `17.65u`, `w_out_p`: `29.7u` -> `29.4u`
+- **Rationale:** Constant-gm/Id 3-corner PVT lock: pole-split Cc=1.48p & LHP-zero Rz=1.85k at v_bn=0.425V (Area=84.8um2) for 3/3 PVT corners PASS
+- **Remaining Gaps:** None — all hard specifications met!
 
 ## 4. Key Trade-Offs Observed in Rejected Probes
 

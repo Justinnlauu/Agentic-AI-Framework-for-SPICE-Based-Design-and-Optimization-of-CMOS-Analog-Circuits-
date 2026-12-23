@@ -1061,6 +1061,56 @@ def _cmd_build_modular(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_health_audit(args: argparse.Namespace) -> int:
+    from analog_agent.analysis.holistic_health import evaluate_holistic_health
+
+    proj = Path(args.project_dir)
+    ledger = ProjectLedger(proj)
+    spec = ledger.load_spec()
+    best_rec = ledger.get_best_record()
+    if best_rec is None:
+        raise RuntimeError(f"No valid simulation records found in {proj}")
+    signoff_info = None
+    sf_p = proj / "nominal_signoff.json"
+    if sf_p.is_file():
+        signoff_info = json.loads(sf_p.read_text(encoding="utf-8"))
+    res = evaluate_holistic_health(spec, best_rec.params, best_rec.digest, signoff=signoff_info)
+    res["project"] = spec.project_name
+    res["best_iter_id"] = best_rec.iter_id
+    res["svs"] = best_rec.svs
+    _print_json(res)
+    return 0
+
+
+def _cmd_guardband_check(args: argparse.Namespace) -> int:
+    import yaml
+    from analog_agent.optimizer.guardband import build_guardbanded_spec
+
+    proj = Path(args.project_dir)
+    ledger = ProjectLedger(proj)
+    spec = ledger.load_spec()
+    best_rec = ledger.get_best_record()
+    if best_rec is None or best_rec.digest is None:
+        raise RuntimeError(f"No valid simulation records found in {proj}")
+    corners = json.loads(Path(args.corners_json).read_text(encoding="utf-8"))
+    filtered = [
+        c for c in corners
+        if not c.get("circuit")
+        or str(c["circuit"]).lower() in spec.project_name.lower()
+        or spec.project_name.lower() in str(c["circuit"]).lower()
+    ]
+    g_spec, rep = build_guardbanded_spec(
+        spec, best_rec.digest, filtered, safety_factor=float(args.safety_factor)
+    )
+    if args.emit_spec:
+        out_p = Path(args.emit_spec)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(yaml.safe_dump(g_spec.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
+        rep["emitted_spec"] = str(out_p.resolve())
+    _print_json(rep)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="analog-agent",
@@ -1315,6 +1365,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--timeout", type=int, default=600)
     sp.add_argument("-p", "--profile", default=None)
     sp.set_defaults(func=_cmd_backannotate)
+
+    # health-audit
+    sp = sub.add_parser(
+        "health-audit",
+        help="Compute 5-axis Holistic Design Health Score (DHS 0-100: headroom, area, power, bounds, retention) & list drawbacks.",
+    )
+    sp.add_argument("project_dir", help="Completed optimization project directory.")
+    sp.set_defaults(func=_cmd_health_audit)
+
+    # guardband-check
+    sp = sub.add_parser(
+        "guardband-check",
+        help="Compute PVT corner drift vectors and emit guardbanded nominal spec.yaml targets.",
+    )
+    sp.add_argument("project_dir", help="Project directory containing spec.yaml and iterations.jsonl.")
+    sp.add_argument("--corners-json", required=True, help="JSON file of multi-corner verification rows.")
+    sp.add_argument("--safety-factor", type=float, default=1.12, help="Guardband safety multiplier (default: 1.12).")
+    sp.add_argument("--emit-spec", default=None, help="Optional output path to write guardbanded spec.yaml.")
+    sp.set_defaults(func=_cmd_guardband_check)
 
     return p
 

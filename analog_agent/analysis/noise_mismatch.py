@@ -70,11 +70,11 @@ def analyze_noise_and_matching(
 
     # Identify primary matched pair / input device geometry
     w_key = next(
-        (k for k in ("w_in", "w_unit", "w_n_core", "w_amp_in", "w_pmir") if k in params),
+        (k for k in ("w_in", "w_unit", "w_n_core", "w_amp_in", "w_pmir", "w_n", "w_sf", "w_cg", "w_top") if k in params),
         None,
     )
     l_key = next(
-        (k for k in ("l_in", "l_mir", "l_core") if k in params),
+        (k for k in ("l_in", "l_mir", "l_core", "l_n", "l_sf", "l_cg", "l_top") if k in params),
         None,
     )
     w_val = float(params[w_key]) if w_key else 10e-6
@@ -125,9 +125,12 @@ def analyze_noise_and_matching(
         "matched_device_w_um": round(w_val * nf_mult * 1e6, 3),
         "matched_device_l_nm": round(l_val * 1e9, 1),
         "pelgrom_sigma_vth_mv": round(sig_vth_mv, 3),
+        "worst_pelgrom_sigma_vth_mv": round(sig_vth_mv, 2),
         "est_3sigma_offset_mv": round(offset_3sigma_mv, 2),
         "pelgrom_sigma_id_pct": round(sig_id_pct, 3),
+        "worst_current_mismatch_pct": round(sig_id_pct, 2),
         "est_thermal_noise_nv_rthz": round(vn_nv, 2),
+        "est_input_thermal_noise_nv_rt_hz": round(vn_nv, 2),
         "total_gate_area_um2": round(area_um2, 3) if area_um2 is not None else None,
         "fom_per_area": round(fom_per_area, 3) if fom_per_area is not None else None,
     }

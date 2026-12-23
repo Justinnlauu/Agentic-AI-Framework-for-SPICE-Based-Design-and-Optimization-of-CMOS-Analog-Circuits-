@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Status: NEAR-PASS / PARTIAL (SVS = 0.4477) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-21 11:43 UTC"
+    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:05 UTC"
   },
   {
     "op": "heading",
@@ -22,31 +22,35 @@
       ],
       [
         "Nominal Spec Signoff",
-        "NEAR-PASS / PARTIAL (SVS = 0.4477)"
+        "CONVERGED (ALL HARD SPECS PASSED)"
       ],
       [
         "Evaluations to Best Design",
-        "Iteration #18 / 18 total evaluations"
+        "Iteration #11 / 7 total evaluations"
       ],
       [
         "SVS Convergence (Init -> Best)",
-        "1.3826 -> 0.4477"
+        "3.1367 -> 0.0000"
       ],
       [
         "Worst-Case Saturation Margin (Vds - Vdsat)",
-        "291.7 mV"
+        "79.7 mV"
       ],
       [
         "Total Active Gate Area (W*L)",
-        "719.20 um^2"
+        "34.96 um^2"
       ],
       [
         "Multi-Corner PVT Verification",
         "Not run"
       ],
       [
+        "Holistic Design Health Score (DHS)",
+        "96.7 / 100 (Grade A+) \u2014 Headroom 90, Area 96, Power 100, Bounds 100"
+      ],
+      [
         "Post-Signoff +/-5% Width Sensitivity Retention",
-        "0%"
+        "100%"
       ]
     ],
     "table_header_bold": true
@@ -58,7 +62,7 @@
   },
   {
     "op": "append",
-    "text": "Architecture: suite_07_beta_multiplier (beta_multiplier)"
+    "text": "Architecture: Self-Biased Wide-Swing Cascode Beta-Multiplier (3-Module Architecture)"
   },
   {
     "op": "append",
@@ -71,11 +75,25 @@
   },
   {
     "op": "append",
-    "text": "suite_07_beta_multiplier (beta_multiplier) decomposed into 1 functional block(s)."
+    "text": "Self-Biased Wide-Swing Cascode Beta-Multiplier (3-Module Architecture) decomposed into 3 functional block(s)."
   },
   {
     "op": "insert-image",
     "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/topology_diagram.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "Figure 2: Virtuoso Top-Level Hierarchical Schematic (c07_bm_top)",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Live Cadence Virtuoso top-level schematic instantiating all 3 modular sub-blocks left-to-right (0 schCheck errors)."
+  },
+  {
+    "op": "insert-image",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/c07_bm_top.png",
     "image_width": 460
   },
   {
@@ -90,42 +108,126 @@
         "Active Devices / Bias Current"
       ],
       [
-        "I_CORE",
-        "Core Stage (beta_multiplier)",
-        "input_stage",
-        "MN_1, MN_2, MP_1, MP_2, MP_OUT",
-        "VIN / IREF -> VOUT / IOUT",
-        "5 MOS (max Id = 19.0 uA)"
+        "I_WS_BIAS",
+        "Stage 1: Wide-Swing Cascode Bias Generators",
+        "bias_mirror",
+        "MP_BN, MN_BN, MP_BP, MN_BP",
+        "VBN, VBP -> V_NCAS, V_PCAS",
+        "4 MOS (max Id = 10.2 uA)"
+      ],
+      [
+        "I_BM_CORE",
+        "Stage 2: Self-Biased Constant-gm Cascode Core (K=4)",
+        "reference_core",
+        "MP_1, MP_2, MP_C1, MP_C2, MN_C1, MN_C2, MN_1, MN_2, R_BIAS",
+        "V_NCAS, V_PCAS -> VBN, VBP",
+        "8 MOS (max Id = 19.2 uA)"
+      ],
+      [
+        "I_OUT_MIR",
+        "Stage 3: Cascoded Reference Current Output",
+        "gain_stage",
+        "MP_O1, MP_OUT",
+        "VBP, V_PCAS -> IOUT_SENS",
+        "2 MOS (max Id = 19.2 uA)"
       ]
     ],
     "table_header_bold": true
   },
   {
+    "op": "append",
+    "text": "Key Inter-Stage Signal & Feedback Buses:"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "I_BM_CORE -> I_WS_BIAS via VBN / VBP",
+      "I_WS_BIAS -> I_BM_CORE via V_NCAS / V_PCAS",
+      "I_BM_CORE -> I_OUT_MIR via VBP / V_PCAS"
+    ]
+  },
+  {
     "op": "heading",
-    "text": "2.1 Module I_CORE \u2014 Core Stage (beta_multiplier)",
+    "text": "2.1 Module I_WS_BIAS \u2014 Stage 1: Wide-Swing Cascode Bias Generators",
     "level": "3"
   },
   {
     "op": "bullet-list",
     "items": [
-      "Role & Function: input_stage \u2014 Single-stage CMOS beta_multiplier core (5 active devices).",
-      "Port Interface: Inputs: VIN / IREF | Outputs: VOUT / IOUT | Supplies: VDD, VSS",
-      "Devices: MN_1, MN_2, MP_1, MP_2, MP_OUT",
-      "Stage Operating Summary: 5 active MOSFETs | Min Vds-Vdsat = 291.7 mV | Avg gm/Id = 11.0 1/V"
+      "Role & Function: bias_mirror \u2014 Monotonic 1/12-aspect diode generators holding bottom mirrors 90+ mV above Vdsat across VDD.",
+      "Port Interface: Inputs: VBN, VBP | Outputs: V_NCAS, V_PCAS | Supplies: VDD, VSS",
+      "Devices: MP_BN, MN_BN, MP_BP, MN_BP",
+      "Stage Operating Summary: 4 active MOSFETs | Min Vds-Vdsat = 335.5 mV | Avg gm/Id = 7.6 1/V"
     ]
   },
   {
     "op": "heading",
-    "text": "Figure 2: Module I_CORE Virtuoso Schematic \u2014 Core Stage (beta_multiplier) (c07_beta_multiplier)",
+    "text": "Figure 3: Module I_WS_BIAS Virtuoso Schematic \u2014 Stage 1: Wide-Swing Cascode Bias Generators (c07_bm_ws_bias)",
     "level": "3"
   },
   {
     "op": "append",
-    "text": "Live Cadence Virtuoso schematic of `c07_beta_multiplier` (MN_1, MN_2, MP_1, MP_2, MP_OUT, 0 schCheck errors)."
+    "text": "Live Cadence Virtuoso schematic of `c07_bm_ws_bias` (MP_BN, MN_BN, MP_BP, MN_BP, 0 schCheck errors)."
   },
   {
     "op": "insert-image",
-    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/c07_beta_multiplier.png",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/c07_bm_ws_bias.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "2.2 Module I_BM_CORE \u2014 Stage 2: Self-Biased Constant-gm Cascode Core (K=4)",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Role & Function: reference_core \u2014 Dual wide-swing cascoded K=4 constant-gm regeneration loop with gm*ro supply shielding.",
+      "Port Interface: Inputs: V_NCAS, V_PCAS | Outputs: VBN, VBP | Supplies: VDD, VSS",
+      "Devices: MP_1, MP_2, MP_C1, MP_C2, MN_C1, MN_C2, MN_1, MN_2, R_BIAS",
+      "Stage Operating Summary: 8 active MOSFETs | Min Vds-Vdsat = 79.7 mV | Avg gm/Id = 13.3 1/V"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Figure 4: Module I_BM_CORE Virtuoso Schematic \u2014 Stage 2: Self-Biased Constant-gm Cascode Core (K=4) (c07_bm_bm_core)",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Live Cadence Virtuoso schematic of `c07_bm_bm_core` (MP_1, MP_2, MP_C1, MP_C2, MN_C1, MN_C2, MN_1, MN_2, R_BIAS, 0 schCheck errors)."
+  },
+  {
+    "op": "insert-image",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/c07_bm_bm_core.png",
+    "image_width": 460
+  },
+  {
+    "op": "heading",
+    "text": "2.3 Module I_OUT_MIR \u2014 Stage 3: Cascoded Reference Current Output",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Role & Function: gain_stage \u2014 High-Rout cascoded PMOS output current source delivering supply-immune I_ref.",
+      "Port Interface: Inputs: VBP, V_PCAS | Outputs: IOUT_SENS | Supplies: VDD, VSS",
+      "Devices: MP_O1, MP_OUT",
+      "Stage Operating Summary: 2 active MOSFETs | Min Vds-Vdsat = 83.9 mV | Avg gm/Id = 11.5 1/V"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Figure 5: Module I_OUT_MIR Virtuoso Schematic \u2014 Stage 3: Cascoded Reference Current Output (c07_bm_out_mir)",
+    "level": "3"
+  },
+  {
+    "op": "append",
+    "text": "Live Cadence Virtuoso schematic of `c07_bm_out_mir` (MP_O1, MP_OUT, 0 schCheck errors)."
+  },
+  {
+    "op": "insert-image",
+    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/02_biasing_circuits/07_beta_multiplier/figures/c07_bm_out_mir.png",
     "image_width": 460
   },
   {
@@ -147,33 +249,33 @@
       [
         "i_ref_err_pct",
         "<= 10 %",
-        "7.585 %",
-        "2.415 %",
-        "+24.1%",
+        "4.224 %",
+        "5.776 %",
+        "+57.8%",
         "PASS"
       ],
       [
         "line_sens_pct_v",
         "<= 12 %/V",
-        "17.37 %/V",
-        "-5.372 %/V",
-        "-44.8%",
-        "FAIL"
+        "2.283 %/V",
+        "9.717 %/V",
+        "+81.0%",
+        "PASS"
       ],
       [
         "p_dc_w",
         "<= 150.0 uW",
-        "67.2 uW",
-        "82.8 uW",
-        "+55.2%",
+        "93.5 uW",
+        "56.5 uW",
+        "+37.6%",
         "PASS"
       ],
       [
         "min_sat_margin_v",
         ">= 45.0 mV",
-        "0.2917 V",
-        "246.7 mV",
-        "+548.2%",
+        "79.7 mV",
+        "34.7 mV",
+        "+77.0%",
         "PASS"
       ]
     ],
@@ -190,7 +292,7 @@
   },
   {
     "op": "heading",
-    "text": "Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph",
+    "text": "Figure 6: Cadence Virtuoso ADE L / ViVA Result Graph",
     "level": "3"
   },
   {
@@ -204,7 +306,7 @@
   },
   {
     "op": "heading",
-    "text": "Figure 4: Spectre DC Sweep Characteristic",
+    "text": "Figure 7: Spectre DC Sweep Characteristic",
     "level": "3"
   },
   {
@@ -223,7 +325,7 @@
   },
   {
     "op": "append",
-    "text": "Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Referred Thermal Noise: N/A nV/sqrt(Hz)"
+    "text": "Worst Pelgrom sigma_Vth: 3.72 mV | Worst Current Mismatch: 5.0% | Est. Input-Referred Thermal Noise: 5.72 nV/sqrt(Hz)"
   },
   {
     "op": "insert-table",
@@ -241,57 +343,156 @@
       ],
       [
         "MN_1",
-        "I_CORE",
+        "I_BM_CORE",
         "saturation",
-        "18.4 uA",
-        "233.2 uS",
-        "12.7 1/V",
-        "114.6",
-        "291.7 mV",
+        "19.2 uA",
+        "214.7 uS",
+        "11.2 1/V",
+        "31.0",
+        "116.3 mV",
         "SAT OK"
       ],
       [
         "MN_2",
-        "I_CORE",
-        "subthreshold",
-        "19.0 uA",
-        "361.1 uS",
-        "19.0 1/V",
-        "218.4",
-        "533.1 mV",
+        "I_BM_CORE",
+        "saturation",
+        "19.1 uA",
+        "344.7 uS",
+        "18.0 1/V",
+        "34.7",
+        "91.0 mV",
         "SAT OK"
       ],
       [
         "MP_1",
-        "I_CORE",
+        "I_BM_CORE",
         "saturation",
-        "18.6 uA",
-        "145.6 uS",
-        "7.8 1/V",
-        "207.4",
-        "585.1 mV",
+        "19.2 uA",
+        "178.4 uS",
+        "9.3 1/V",
+        "23.7",
+        "84.8 mV",
         "SAT OK"
       ],
       [
         "MP_2",
-        "I_CORE",
+        "I_BM_CORE",
         "saturation",
-        "18.4 uA",
-        "144.0 uS",
-        "7.8 1/V",
-        "145.4",
-        "307.1 mV",
+        "19.1 uA",
+        "177.9 uS",
+        "9.3 1/V",
+        "22.7",
+        "79.7 mV",
         "SAT OK"
       ],
       [
         "MP_OUT",
-        "I_CORE",
+        "I_OUT_MIR",
         "saturation",
-        "18.6 uA",
-        "145.1 uS",
-        "7.8 1/V",
-        "187.0",
-        "488.0 mV",
+        "19.2 uA",
+        "262.5 uS",
+        "13.7 1/V",
+        "56.0",
+        "309.4 mV",
+        "SAT OK"
+      ],
+      [
+        "MN_C1",
+        "I_BM_CORE",
+        "saturation",
+        "19.2 uA",
+        "300.1 uS",
+        "15.7 1/V",
+        "32.4",
+        "91.3 mV",
+        "SAT OK"
+      ],
+      [
+        "MN_C2",
+        "I_BM_CORE",
+        "saturation",
+        "19.1 uA",
+        "306.2 uS",
+        "16.0 1/V",
+        "58.1",
+        "361.8 mV",
+        "SAT OK"
+      ],
+      [
+        "MP_C1",
+        "I_BM_CORE",
+        "saturation",
+        "19.2 uA",
+        "263.2 uS",
+        "13.7 1/V",
+        "61.2",
+        "364.3 mV",
+        "SAT OK"
+      ],
+      [
+        "MP_C2",
+        "I_BM_CORE",
+        "saturation",
+        "19.1 uA",
+        "257.6 uS",
+        "13.5 1/V",
+        "29.6",
+        "94.1 mV",
+        "SAT OK"
+      ],
+      [
+        "MN_BP",
+        "I_WS_BIAS",
+        "saturation",
+        "10.2 uA",
+        "114.3 uS",
+        "11.2 1/V",
+        "49.9",
+        "364.4 mV",
+        "SAT OK"
+      ],
+      [
+        "MN_BN",
+        "I_WS_BIAS",
+        "saturation",
+        "10.2 uA",
+        "53.5 uS",
+        "5.2 1/V",
+        "58.2",
+        "356.9 mV",
+        "SAT OK"
+      ],
+      [
+        "MP_O1",
+        "I_OUT_MIR",
+        "saturation",
+        "19.2 uA",
+        "178.3 uS",
+        "9.3 1/V",
+        "23.6",
+        "83.9 mV",
+        "SAT OK"
+      ],
+      [
+        "MP_BN",
+        "I_WS_BIAS",
+        "saturation",
+        "10.2 uA",
+        "95.4 uS",
+        "9.3 1/V",
+        "51.2",
+        "355.2 mV",
+        "SAT OK"
+      ],
+      [
+        "MP_BP",
+        "I_WS_BIAS",
+        "saturation",
+        "10.2 uA",
+        "46.4 uS",
+        "4.5 1/V",
+        "79.3",
+        "335.5 mV",
         "SAT OK"
       ]
     ],
@@ -299,7 +500,7 @@
   },
   {
     "op": "heading",
-    "text": "Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+    "text": "Figure 8: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
     "level": "3"
   },
   {
@@ -329,42 +530,42 @@
       ],
       [
         "w_n",
-        "12u",
-        "21.56u",
-        "+79.7%",
-        "[1u, 40u]",
+        "2.4u",
+        "1.97u",
+        "-17.9%",
+        "[800n, 20u]",
         "INTERIOR"
       ],
       [
         "l_n",
-        "1.8u",
-        "4u",
-        "+122.2%",
-        "[200n, 4u]",
-        "NEAR UPPER"
+        "450n",
+        "450n",
+        "+0.0%",
+        "[150n, 2.5u]",
+        "INTERIOR"
       ],
       [
         "w_p",
-        "24u",
-        "24u",
-        "+0.0%",
-        "[2u, 80u]",
+        "4.8u",
+        "3.93u",
+        "-18.1%",
+        "[1.5u, 40u]",
         "INTERIOR"
       ],
       [
         "l_p",
-        "1.8u",
-        "4u",
-        "+122.2%",
-        "[200n, 4u]",
-        "NEAR UPPER"
+        "450n",
+        "450n",
+        "+0.0%",
+        "[150n, 2.5u]",
+        "INTERIOR"
       ],
       [
         "r_bias",
-        "4.5k",
-        "4.18k",
-        "-7.1%",
-        "[500, 50k]",
+        "3.2k",
+        "4.44k",
+        "+38.8%",
+        "[500, 25k]",
         "INTERIOR"
       ]
     ],
@@ -378,9 +579,7 @@
   {
     "op": "bullet-list",
     "items": [
-      "Close nominal hard-spec gap on line_sens_pct_v (achieved 17.37 %/V vs. target <= 12 %/V).",
-      "Parameter l_n is near its upper bound (4u vs max 4u); expanding this bound may unlock extra margin.",
-      "Parameter l_p is near its upper bound (4u vs max 4u); expanding this bound may unlock extra margin."
+      "All nominal hard specifications pass with comfortable margin \u2014 proceed to PVT corner sweep, Virtuoso layout/PEX, and Monte Carlo mismatch signoff."
     ]
   }
 ]

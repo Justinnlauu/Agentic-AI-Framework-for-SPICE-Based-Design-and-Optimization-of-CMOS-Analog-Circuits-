@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: source_follower (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-21 08:10 UTC"
+    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: source_follower (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:04 UTC"
   },
   {
     "op": "heading",
@@ -26,7 +26,7 @@
       ],
       [
         "Evaluations to Best Design",
-        "Iteration #3 / 1 total evaluations"
+        "Iteration #1 / 1 total evaluations"
       ],
       [
         "SVS Convergence (Init -> Best)",
@@ -34,15 +34,19 @@
       ],
       [
         "Worst-Case Saturation Margin (Vds - Vdsat)",
-        "358.0 mV"
+        "358.1 mV"
       ],
       [
         "Total Active Gate Area (W*L)",
-        "5.61 um^2"
+        "5.90 um^2"
       ],
       [
         "Multi-Corner PVT Verification",
         "Not run"
+      ],
+      [
+        "Holistic Design Health Score (DHS)",
+        "96.4 / 100 (Grade A+) \u2014 Headroom 100, Area 97, Power 90, Bounds 100"
       ],
       [
         "Post-Signoff +/-5% Width Sensitivity Retention",
@@ -95,7 +99,7 @@
         "input_stage",
         "MN_SF, MN_BIAS",
         "VIN / IREF -> VOUT / IOUT",
-        "2 MOS (max Id = 256.5 uA)"
+        "2 MOS (max Id = 270.1 uA)"
       ]
     ],
     "table_header_bold": true
@@ -111,7 +115,7 @@
       "Role & Function: input_stage \u2014 Single-stage CMOS source_follower core (2 active devices).",
       "Port Interface: Inputs: VIN / IREF | Outputs: VOUT / IOUT | Supplies: VDD, VSS",
       "Devices: MN_SF, MN_BIAS",
-      "Stage Operating Summary: 2 active MOSFETs | Min Vds-Vdsat = 358.0 mV | Avg gm/Id = 14.2 1/V"
+      "Stage Operating Summary: 2 active MOSFETs | Min Vds-Vdsat = 358.1 mV | Avg gm/Id = 14.2 1/V"
     ]
   },
   {
@@ -155,25 +159,25 @@
       [
         "bw_3db_hz",
         ">= 500.00 MHz",
-        "2.43 GHz",
-        "1.93 GHz",
-        "+385.4%",
+        "2.55 GHz",
+        "2.05 GHz",
+        "+409.1%",
         "PASS"
       ],
       [
         "p_dc_w",
         "<= 400.0 uW",
-        "307.4 uW",
-        "92.6 uW",
-        "+23.2%",
+        "323.6 uW",
+        "76.4 uW",
+        "+19.1%",
         "PASS"
       ],
       [
         "min_sat_margin_v",
         ">= 50.0 mV",
-        "0.358 V",
-        "0.308 V",
-        "+616.0%",
+        "0.3581 V",
+        "0.3081 V",
+        "+616.1%",
         "PASS"
       ]
     ],
@@ -223,7 +227,7 @@
   },
   {
     "op": "append",
-    "text": "Worst Pelgrom sigma_Vth: N/A mV | Worst Current Mismatch: N/A% | Est. Input-Referred Thermal Noise: N/A nV/sqrt(Hz)"
+    "text": "Worst Pelgrom sigma_Vth: 2.26 mV | Worst Current Mismatch: 3.04% | Est. Input-Referred Thermal Noise: 3.08 nV/sqrt(Hz)"
   },
   {
     "op": "insert-table",
@@ -243,8 +247,8 @@
         "MN_SF",
         "I_CORE",
         "subthreshold",
-        "256.5 uA",
-        "4337.1 uS",
+        "270.1 uA",
+        "4567.0 uS",
         "16.9 1/V",
         "38.4",
         "624.0 mV",
@@ -254,11 +258,11 @@
         "MN_BIAS",
         "I_CORE",
         "saturation",
-        "256.2 uA",
-        "2928.7 uS",
+        "269.7 uA",
+        "3083.7 uS",
         "11.4 1/V",
         "38.8",
-        "358.0 mV",
+        "358.1 mV",
         "SAT OK"
       ]
     ],
@@ -297,8 +301,8 @@
       [
         "w_sf",
         "20u",
-        "19u",
-        "-5.0%",
+        "20u",
+        "+0.0%",
         "[2u, 80u]",
         "INTERIOR"
       ],
@@ -313,8 +317,8 @@
       [
         "w_bias",
         "14u",
-        "13.3u",
-        "-5.0%",
+        "14u",
+        "+0.0%",
         "[1u, 50u]",
         "INTERIOR"
       ],

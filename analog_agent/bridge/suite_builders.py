@@ -262,69 +262,195 @@ def build_c06_cascode_mirror(lib: str, cell: str, pdk: PDKProfile, params: Mappi
     return tb
 
 
-def build_c07_beta_multiplier(lib: str, cell: str, pdk: PDKProfile, params: Mapping[str, float]) -> TopologySchematicBuilder:
+def _build_bm_ws_bias_leaf(lib: str, cell: str, pdk: PDKProfile, params: Mapping[str, float]) -> TopologySchematicBuilder:
+    """Beta-Multiplier Module 1: Monotonic wide-swing cascode bias generators (4 MOS)."""
     nmos, pmos = _devices(pdk)
-    w_n = float(params.get("w_n", 4e-6))
-    l_n = _min_l(params.get("l_n", 400e-9))
-    w_p = float(params.get("w_p", 8e-6))
-    l_p = _min_l(params.get("l_p", 400e-9))
+    w_n = float(params.get("w_n", 2.2e-6))
+    l_n = _min_l(params.get("l_n", 450e-9))
+    w_p = float(params.get("w_p", 4.4e-6))
+    l_p = _min_l(params.get("l_p", 450e-9))
+    cdf_pbn, pas_pbn = _mos_cdf_params(pmos, w_p * 0.5, l_p, nf=1)
+    cdf_nbn, pas_nbn = _mos_cdf_params(nmos, w_n * 0.5, l_n * 6.0, nf=1)
+    cdf_pbp, pas_pbp = _mos_cdf_params(pmos, w_p * 0.5, l_p * 4.0, nf=1)
+    cdf_nbp, pas_nbp = _mos_cdf_params(nmos, w_n * 0.5, l_n, nf=1)
+
+    tb = TopologySchematicBuilder(lib, cell)
+    x_l, x_r = 1.75, 4.25
+    y_vss, y_n, y_p, y_vdd = 0.0, 1.25, 3.0, 4.25
+    tb.add_rails(x_left=0.5, x_right=5.5, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_r), vss_x_span=(0.5, x_r))
+
+    mp_bn = tb.add_mos(pmos.lib, pmos.cell, "MP_BN", x_l, y_p, polarity="pmos", gate_side="L", drain="V_NCAS", gate="VBP", source="VDD", bulk="VDD", params=cdf_pbn, run_pas_init=pas_pbn, wire_source_to_y=y_vdd, bulk_tie_to_source=True)
+    mn_bn = tb.add_mos(nmos.lib, nmos.cell, "MN_BN", x_l, y_n, polarity="nmos", gate_side="R", drain="V_NCAS", gate="V_NCAS", source="VSS", bulk="VSS", params=cdf_nbn, run_pas_init=pas_nbn, wire_source_to_y=y_vss, bulk_tie_to_source=True)
+    mp_bp = tb.add_mos(pmos.lib, pmos.cell, "MP_BP", x_r, y_p, polarity="pmos", gate_side="L", drain="V_PCAS", gate="V_PCAS", source="VDD", bulk="VDD", params=cdf_pbp, run_pas_init=pas_pbp, wire_source_to_y=y_vdd, bulk_tie_to_source=True)
+    mn_bp = tb.add_mos(nmos.lib, nmos.cell, "MN_BP", x_r, y_n, polarity="nmos", gate_side="L", drain="V_PCAS", gate="VBN", source="VSS", bulk="VSS", params=cdf_nbp, run_pas_init=pas_nbp, wire_source_to_y=y_vss, bulk_tie_to_source=True)
+
+    tb.add_wire_terms(mp_bn, "D", mn_bn, "D", mode="vh", net="V_NCAS")
+    tb.add_wire_term_to_pt(mn_bn, "G", (x_l + 0.5, 2.125), mode="hv", net="V_NCAS")
+    tb.add_wire([(x_l + 0.5, 2.125), (x_l, 2.125)], net="V_NCAS")
+    tb.add_wire_terms(mp_bp, "D", mn_bp, "D", mode="vh", net="V_PCAS")
+    tb.add_wire_term_to_pt(mp_bp, "G", (x_r - 0.5, 2.125), mode="hv", net="V_PCAS")
+    tb.add_wire([(x_r - 0.5, 2.125), (x_r, 2.125)], net="V_PCAS")
+
+    tb.add_pin("VBP", "input", 0.5, y_p, connect_to=(x_l - 0.25, y_p))
+    tb.add_pin("VBN", "input", 0.5, 0.625)
+    tb.add_wire([(0.5, 0.625), (3.0, 0.625), (3.0, y_n)], net="VBN")
+    tb.add_wire_term_to_pt(mn_bp, "G", (3.0, y_n), mode="hv", net="VBN")
+    tb.add_pin("V_NCAS", "output", 5.5, 2.5)
+    tb.add_wire([(x_l + 0.5, 2.125), (x_l + 0.5, 2.5), (5.5, 2.5)], net="V_NCAS")
+    tb.add_pin("V_PCAS", "output", 5.5, 2.125, connect_to=(x_r, 2.125))
+    return tb
+
+
+def _build_bm_core_leaf(lib: str, cell: str, pdk: PDKProfile, params: Mapping[str, float]) -> TopologySchematicBuilder:
+    """Beta-Multiplier Module 2: Dual wide-swing cascoded K=4 constant-gm core (8 MOS + R_BIAS)."""
+    nmos, pmos = _devices(pdk)
+    w_n = float(params.get("w_n", 2.2e-6))
+    l_n = _min_l(params.get("l_n", 450e-9))
+    w_p = float(params.get("w_p", 4.4e-6))
+    l_p = _min_l(params.get("l_p", 450e-9))
     r_b = float(params.get("r_bias", 4500.0))
 
     cdf_n1, pas_n1 = _mos_cdf_params(nmos, w_n, l_n, nf=2)
     cdf_n2, pas_n2 = _mos_cdf_params(nmos, w_n * 4.0, l_n, nf=8)
-    cdf_p, pas_p = _mos_cdf_params(pmos, w_p, l_p, nf=4)
+    cdf_nc, pas_nc = _mos_cdf_params(nmos, w_n * 2.5, l_n, nf=4)
+    cdf_p, pas_p = _mos_cdf_params(pmos, w_p, l_p, nf=2)
+    cdf_pc, pas_pc = _mos_cdf_params(pmos, w_p * 2.5, l_p, nf=4)
 
     tb = TopologySchematicBuilder(lib, cell)
-    x_l, x_r, x_o = 1.75, 3.75, 5.5
-    y_vss, y_res, y_n, y_p, y_vdd = 0.0, 0.75, 2.0, 3.75, 5.0
-    tb.add_rails(x_left=0.5, x_right=6.5, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_o), vss_x_span=(0.5, x_r))
+    x_l, x_mid, x_r = 1.75, 3.0, 4.25
+    y_vss, y_res, y_n, y_nc, y_pc, y_p, y_vdd = 0.0, 0.625, 1.625, 2.875, 4.375, 5.625, 6.75
+    tb.add_rails(x_left=0.5, x_right=5.5, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_r + 0.625), vss_x_span=(0.5, x_r + 0.625))
 
-    mp1 = tb.add_mos(
-        pmos.lib, pmos.cell, "MP_1", x_l, y_p,
-        polarity="pmos", gate_side="R", drain="VBN", gate="VBP", source="VDD", bulk="VDD",
-        params=cdf_p, run_pas_init=pas_p, wire_source_to_y=y_vdd, bulk_tie_to_source=True,
-    )
-    mp2 = tb.add_mos(
-        pmos.lib, pmos.cell, "MP_2", x_r, y_p,
-        polarity="pmos", gate_side="L", drain="VBP", gate="VBP", source="VDD", bulk="VDD",
-        params=cdf_p, run_pas_init=pas_p, wire_source_to_y=y_vdd, bulk_tie_to_source=True,
-    )
-    mp_out = tb.add_mos(
-        pmos.lib, pmos.cell, "MP_OUT", x_o, y_p,
-        polarity="pmos", gate_side="L", drain="IOUT_SENS", gate="VBP", source="VDD", bulk="VDD",
-        params=cdf_p, run_pas_init=pas_p, wire_source_to_y=y_vdd, bulk_tie_to_source=True,
-    )
-    mn1 = tb.add_mos(
-        nmos.lib, nmos.cell, "MN_1", x_l, y_n,
-        polarity="nmos", gate_side="R", drain="VBN", gate="VBN", source="VSS", bulk="VSS",
-        params=cdf_n1, run_pas_init=pas_n1, wire_source_to_y=y_vss, bulk_tie_to_source=True,
-    )
-    mn2 = tb.add_mos(
-        nmos.lib, nmos.cell, "MN_2", x_r, y_n,
-        polarity="nmos", gate_side="L", drain="VBP", gate="VBN", source="N_R", bulk="VSS",
-        params=cdf_n2, run_pas_init=pas_n2, bulk_tie_to_source=False,
-    )
+    mp1 = tb.add_mos(pmos.lib, pmos.cell, "MP_1", x_l, y_p, polarity="pmos", gate_side="R", drain="N_P1", gate="VBP", source="VDD", bulk="VDD", params=cdf_p, run_pas_init=pas_p, wire_source_to_y=y_vdd, bulk_tie_to_source=True)
+    mp2 = tb.add_mos(pmos.lib, pmos.cell, "MP_2", x_r, y_p, polarity="pmos", gate_side="L", drain="N_P2", gate="VBP", source="VDD", bulk="VDD", params=cdf_p, run_pas_init=pas_p, wire_source_to_y=y_vdd, bulk_tie_to_source=True)
+    mpc1 = tb.add_mos(pmos.lib, pmos.cell, "MP_C1", x_l, y_pc, polarity="pmos", gate_side="R", drain="VBN", gate="V_PCAS", source="N_P1", bulk="VDD", params=cdf_pc, run_pas_init=pas_pc, bulk_tie_to_source=False)
+    mpc2 = tb.add_mos(pmos.lib, pmos.cell, "MP_C2", x_r, y_pc, polarity="pmos", gate_side="L", drain="VBP", gate="V_PCAS", source="N_P2", bulk="VDD", params=cdf_pc, run_pas_init=pas_pc, bulk_tie_to_source=False)
+    mnc1 = tb.add_mos(nmos.lib, nmos.cell, "MN_C1", x_l, y_nc, polarity="nmos", gate_side="R", drain="VBN", gate="V_NCAS", source="N_N1", bulk="VSS", params=cdf_nc, run_pas_init=pas_nc, bulk_tie_to_source=False)
+    mnc2 = tb.add_mos(nmos.lib, nmos.cell, "MN_C2", x_r, y_nc, polarity="nmos", gate_side="L", drain="VBP", gate="V_NCAS", source="N_N2", bulk="VSS", params=cdf_nc, run_pas_init=pas_nc, bulk_tie_to_source=False)
+    mn1 = tb.add_mos(nmos.lib, nmos.cell, "MN_1", x_l, y_n, polarity="nmos", gate_side="R", drain="N_N1", gate="VBN", source="VSS", bulk="VSS", params=cdf_n1, run_pas_init=pas_n1, wire_source_to_y=y_vss, bulk_tie_to_source=True)
+    mn2 = tb.add_mos(nmos.lib, nmos.cell, "MN_2", x_r, y_n, polarity="nmos", gate_side="L", drain="N_N2", gate="VBN", source="N_R", bulk="VSS", params=cdf_n2, run_pas_init=pas_n2, bulk_tie_to_source=False)
     r_inst = tb.add_passive_v("analogLib", "res", "R_BIAS", x_r, y_res, params={"r": format_eng(r_b)})
 
-    tb.add_wire_terms(mp1, "G", mp2, "G", mode="hv", net="VBP")
-    tb.add_wire_term_to_pt(mp2, "G", (x_r - 0.5, 2.875), mode="hv", net="VBP")
-    tb.add_wire([(x_r - 0.5, 2.875), (4.625, 2.875), (4.625, y_p)], net="VBP")
-    tb.add_wire_term_to_pt(mp_out, "G", (4.625, y_p), mode="hv", net="VBP")
-    tb.add_wire_terms(mn1, "G", mn2, "G", mode="hv", net="VBN")
-    tb.add_wire_term_to_pt(mn1, "G", (x_l + 0.5, 2.875), mode="hv", net="VBN")
-    tb.add_wire([(x_l + 0.5, 2.875), (x_l, 2.875)], net="VBN")
-    tb.add_wire_terms(mn1, "D", mp1, "D", mode="vh", net="VBN")
-    tb.add_wire_terms(mn2, "D", mp2, "D", mode="vh", net="VBP")
+    tb.add_wire_terms(mp1, "D", mpc1, "S", mode="vh", net="N_P1")
+    tb.add_wire_terms(mp2, "D", mpc2, "S", mode="vh", net="N_P2")
+    tb.add_wire_terms(mpc1, "D", mnc1, "D", mode="vh", net="VBN")
+    tb.add_wire_terms(mpc2, "D", mnc2, "D", mode="vh", net="VBP")
+    tb.add_wire_terms(mnc1, "S", mn1, "D", mode="vh", net="N_N1")
+    tb.add_wire_terms(mnc2, "S", mn2, "D", mode="vh", net="N_N2")
     tb.add_wire_terms(mn2, "S", r_inst, "PLUS", mode="vh", net="N_R")
     tb.add_wire_term_to_pt(r_inst, "MINUS", (x_r, y_vss), mode="vh", net="VSS")
-    tb.add_wire_term_to_pt(mn2, "B", (x_r + 0.5, y_vss), mode="hv", net="VSS")
 
-    tb.add_pin("VBN", "output", 0.5, 2.875, connect_to=(x_l, 2.875))
-    tb.add_pin("VBP", "output", 6.5, 1.5)
-    tb.add_wire([(x_r, 2.875), (4.625, 2.875), (4.625, 1.5), (6.5, 1.5)], net="VBP")
-    tb.add_pin("IOUT_SENS", "output", 6.5, 2.875)
-    tb.add_wire_term_to_pt(mp_out, "D", (6.5, 2.875), mode="vh", net="IOUT_SENS")
+    tb.add_wire_term_to_pt(mpc1, "B", (x_l - 0.625, y_vdd), mode="hv", net="VDD")
+    tb.add_wire_term_to_pt(mpc2, "B", (x_r + 0.625, y_vdd), mode="hv", net="VDD")
+    tb.add_wire_term_to_pt(mnc1, "B", (x_l - 0.625, y_vss), mode="hv", net="VSS")
+    tb.add_wire_term_to_pt(mnc2, "B", (x_r + 0.625, y_vss), mode="hv", net="VSS")
+    tb.add_wire_term_to_pt(mn2, "B", (x_r + 0.625, y_vss), mode="hv", net="VSS")
+
+    tb.add_wire_terms(mp1, "G", mp2, "G", mode="hv", net="VBP")
+    tb.add_wire_terms(mpc1, "G", mpc2, "G", mode="hv", net="V_PCAS")
+    tb.add_wire_terms(mnc1, "G", mnc2, "G", mode="hv", net="V_NCAS")
+    tb.add_wire_terms(mn1, "G", mn2, "G", mode="hv", net="VBN")
+
+    # Clean non-crossing diode feedback routes via outer channels (x=1.25 for VBN, x=4.75 for VBP)
+    tb.add_wire([(x_l, 3.625), (1.25, 3.625), (1.25, 2.25), (x_mid, 2.25), (x_mid, y_n)], net="VBN")
+    tb.add_wire([(x_r, 3.625), (4.75, 3.625), (4.75, 5.0), (x_mid, 5.0), (x_mid, y_p)], net="VBP")
+
+    tb.add_pin("V_PCAS", "input", 0.5, 4.0)
+    tb.add_wire([(0.5, 4.0), (x_mid, 4.0), (x_mid, y_pc)], net="V_PCAS")
+    tb.add_pin("V_NCAS", "input", 0.5, 3.25)
+    tb.add_wire([(0.5, 3.25), (x_mid, 3.25), (x_mid, y_nc)], net="V_NCAS")
+    tb.add_pin("VBN", "output", 0.5, 3.625, connect_to=(1.25, 3.625))
+    tb.add_pin("VBP", "output", 5.5, 3.625, connect_to=(4.75, 3.625))
     return tb
+
+
+def _build_bm_out_mir_leaf(lib: str, cell: str, pdk: PDKProfile, params: Mapping[str, float]) -> TopologySchematicBuilder:
+    """Beta-Multiplier Module 3: Cascoded PMOS reference output current source (2 MOS)."""
+    _, pmos = _devices(pdk)
+    w_p = float(params.get("w_p", 4.4e-6))
+    l_p = _min_l(params.get("l_p", 450e-9))
+    cdf_p, pas_p = _mos_cdf_params(pmos, w_p, l_p, nf=2)
+    cdf_pc, pas_pc = _mos_cdf_params(pmos, w_p * 2.5, l_p, nf=4)
+
+    tb = TopologySchematicBuilder(lib, cell)
+    x_col = 2.25
+    y_out, y_pc, y_p, y_vdd = 0.75, 1.75, 3.25, 4.5
+    tb.add_rails(x_left=0.5, x_right=4.0, y_vdd=y_vdd, y_vss=None, vdd_x_span=(0.5, x_col + 0.625))
+
+    mp_o1 = tb.add_mos(pmos.lib, pmos.cell, "MP_O1", x_col, y_p, polarity="pmos", gate_side="L", drain="N_PO", gate="VBP", source="VDD", bulk="VDD", params=cdf_p, run_pas_init=pas_p, wire_source_to_y=y_vdd, bulk_tie_to_source=True)
+    mp_out = tb.add_mos(pmos.lib, pmos.cell, "MP_OUT", x_col, y_pc, polarity="pmos", gate_side="L", drain="IOUT_SENS", gate="V_PCAS", source="N_PO", bulk="VDD", params=cdf_pc, run_pas_init=pas_pc, bulk_tie_to_source=False)
+    tb.add_wire_terms(mp_o1, "D", mp_out, "S", mode="vh", net="N_PO")
+    tb.add_wire_term_to_pt(mp_out, "B", (x_col + 0.625, y_vdd), mode="hv", net="VDD")
+    tb.add_pin("VBP", "input", 0.5, y_p, connect_to=(x_col - 0.25, y_p))
+    tb.add_pin("V_PCAS", "input", 0.5, y_pc, connect_to=(x_col - 0.25, y_pc))
+    tb.add_pin("IOUT_SENS", "output", 4.0, y_out)
+    tb.add_wire_term_to_pt(mp_out, "D", (4.0, y_out), mode="vh", net="IOUT_SENS")
+    return tb
+
+
+def build_beta_multiplier_modular_plan(params: Mapping[str, float], cell_prefix: str = "c07_bm") -> HierarchicalCircuitPlan:
+    return HierarchicalCircuitPlan(
+        top_cell=f"{cell_prefix}_top",
+        circuit_type="beta_multiplier",
+        title="Self-Biased Wide-Swing Cascode Beta-Multiplier (3-Module Architecture)",
+        blocks=[
+            SubBlockSpec(
+                inst_name="I_WS_BIAS",
+                cell_name=f"{cell_prefix}_ws_bias",
+                title="Stage 1: Wide-Swing Cascode Bias Generators",
+                role="bias_mirror",
+                inputs=["VBN", "VBP"],
+                outputs=["V_NCAS", "V_PCAS"],
+                supplies=["VDD", "VSS"],
+                devices=["MP_BN", "MN_BN", "MP_BP", "MN_BP"],
+                summary="Monotonic high-swing diode bias branches setting Vds_bottom ~ 230 mV across VDD.",
+                build_leaf_fn=_build_bm_ws_bias_leaf,
+            ),
+            SubBlockSpec(
+                inst_name="I_BM_CORE",
+                cell_name=f"{cell_prefix}_bm_core",
+                title="Stage 2: Self-Biased Constant-gm Cascode Core (K=4)",
+                role="reference_core",
+                inputs=["V_NCAS", "V_PCAS"],
+                outputs=["VBN", "VBP"],
+                supplies=["VDD", "VSS"],
+                devices=["MP_1", "MP_2", "MP_C1", "MP_C2", "MN_C1", "MN_C2", "MN_1", "MN_2", "R_BIAS"],
+                summary="Dual wide-swing cascoded K=4 constant-gm regeneration loop with gm*ro supply shielding.",
+                build_leaf_fn=_build_bm_core_leaf,
+            ),
+            SubBlockSpec(
+                inst_name="I_OUT_MIR",
+                cell_name=f"{cell_prefix}_out_mir",
+                title="Stage 3: Cascoded Reference Current Output",
+                role="gain_stage",
+                inputs=["VBP", "V_PCAS"],
+                outputs=["IOUT_SENS"],
+                supplies=["VDD"],
+                devices=["MP_O1", "MP_OUT"],
+                summary="High-Rout cascoded PMOS output current source delivering supply-immune I_ref.",
+                build_leaf_fn=_build_bm_out_mir_leaf,
+            ),
+        ],
+        top_pins=[
+            ("VBN", "output"), ("VBP", "output"), ("IOUT_SENS", "output"),
+            ("VDD", "inputOutput"), ("VSS", "inputOutput"),
+        ],
+        connections={
+            "I_WS_BIAS": {"VBN": "VBN", "VBP": "VBP", "V_NCAS": "V_NCAS", "V_PCAS": "V_PCAS", "VDD": "VDD", "VSS": "VSS"},
+            "I_BM_CORE": {"V_NCAS": "V_NCAS", "V_PCAS": "V_PCAS", "VBN": "VBN", "VBP": "VBP", "VDD": "VDD", "VSS": "VSS"},
+            "I_OUT_MIR": {"VBP": "VBP", "V_PCAS": "V_PCAS", "IOUT_SENS": "IOUT_SENS", "VDD": "VDD"},
+        },
+        inter_stage_nets=[
+            ("I_BM_CORE", "I_WS_BIAS", "VBN / VBP"),
+            ("I_WS_BIAS", "I_BM_CORE", "V_NCAS / V_PCAS"),
+            ("I_BM_CORE", "I_OUT_MIR", "VBP / V_PCAS"),
+        ],
+        params=dict(params),
+    )
+
+
+def build_c07_beta_multiplier(lib: str, cell: str, pdk: PDKProfile, params: Mapping[str, float]) -> TopologySchematicBuilder:
+    return _build_bm_core_leaf(lib, cell, pdk, params)
 
 
 # ---------------------------------------------------------------------------
@@ -494,15 +620,15 @@ def _build_folded_nload_leaf(lib: str, cell: str, pdk: PDKProfile, params: Mappi
 
 
 def build_c11_subthreshold_2t_ref(lib: str, cell: str, pdk: PDKProfile, params: Mapping[str, float]) -> TopologySchematicBuilder:
-    """Subthreshold 2T Voltage Reference: Zero-Vgs top NMOS + diode-connected bottom NMOS."""
+    """Seok Subthreshold 2T Voltage Reference: Grounded-gate top native NMOS + diode-connected bottom NMOS."""
     nmos, _ = _devices(pdk)
-    cdf_top, pas_top = _mos_cdf_params(nmos, float(params.get("w_top", 2e-6)), float(params.get("l_top", 4e-6)), nf=2)
-    cdf_bot, pas_bot = _mos_cdf_params(nmos, float(params.get("w_bot", 20e-6)), float(params.get("l_bot", 1e-6)), nf=4)
+    cdf_top, pas_top = _mos_cdf_params(nmos, float(params.get("w_top", 3.6e-6)), float(params.get("l_top", 3e-6)), nf=1)
+    cdf_bot, pas_bot = _mos_cdf_params(nmos, float(params.get("w_bot", 3.0e-6)), float(params.get("l_bot", 3e-6)), nf=1)
 
     tb = TopologySchematicBuilder(lib, cell)
-    x_col = 2.0
+    x_col = 2.25
     y_vss, y_bot, y_top, y_vdd = 0.0, 1.25, 2.75, 4.0
-    tb.add_rails(x_left=0.5, x_right=3.5, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_col), vss_x_span=(0.5, x_col + 0.625))
+    tb.add_rails(x_left=0.5, x_right=3.75, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_col), vss_x_span=(0.5, x_col + 0.625))
 
     m_bot = tb.add_mos(
         nmos.lib, nmos.cell, "M_BOT", x_col, y_bot,
@@ -511,17 +637,17 @@ def build_c11_subthreshold_2t_ref(lib: str, cell: str, pdk: PDKProfile, params: 
     )
     m_top = tb.add_mos(
         nmos.lib, nmos.cell, "M_TOP", x_col, y_top,
-        polarity="nmos", gate_side="L", drain="VDD", gate="VREF", source="VREF", bulk="VSS",
+        polarity="nmos", gate_side="L", drain="VDD", gate="VSS", source="VREF", bulk="VSS",
         params=cdf_top, run_pas_init=pas_top, wire_drain_to_y=y_vdd, bulk_tie_to_source=False,
     )
     tb.add_wire_term_to_pt(m_top, "B", (x_col + 0.625, y_vss), mode="hv", net="VSS")
-    # Route VREF gate tie strictly along x_col - 0.625 on the left, bridging to mid VREF at y=2.0 (never crossing bodies!)
+    # Grounded gate on M_TOP routed cleanly down outer left x=1.25 to VSS rail
+    tb.add_wire_term_to_pt(m_top, "G", (1.25, y_vss), mode="hv", net="VSS")
+    # M_BOT diode tie routed along inner left x=1.75 to midpoint y=2.0 (never crossing M_TOP gate wire!)
     tb.add_wire_terms(m_bot, "D", m_top, "S", mode="vh", net="VREF")
-    tb.add_wire_term_to_pt(m_bot, "G", (x_col - 0.625, y_bot), mode="hv", net="VREF")
-    tb.add_wire_term_to_pt(m_top, "G", (x_col - 0.625, y_top), mode="hv", net="VREF")
-    tb.add_wire([(x_col - 0.625, y_bot), (x_col - 0.625, y_top)], net="VREF")
-    tb.add_wire([(x_col - 0.625, 2.0), (x_col, 2.0)], net="VREF")
-    tb.add_pin("VREF", "output", 3.5, 2.0, connect_to=(x_col, 2.0))
+    tb.add_wire_term_to_pt(m_bot, "G", (1.75, 2.0), mode="hv", net="VREF")
+    tb.add_wire([(1.75, 2.0), (x_col, 2.0)], net="VREF")
+    tb.add_pin("VREF", "output", 3.75, 2.0, connect_to=(x_col, 2.0))
     return tb
 
 
@@ -679,20 +805,24 @@ def build_and_capture_suite_circuit_in_virtuoso(
     out_dir = Path(shots_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if circuit_key in ("09_telescopic_cascode", "10_folded_cascode"):
-        plan = (
-            build_telescopic_modular_plan(params)
-            if circuit_key == "09_telescopic_cascode"
-            else build_folded_modular_plan(params)
-        )
+    if circuit_key in ("07_beta_multiplier", "09_telescopic_cascode", "10_folded_cascode"):
+        if circuit_key == "07_beta_multiplier":
+            plan = build_beta_multiplier_modular_plan(params)
+            vcat = "02_Biasing_Circuits"
+        elif circuit_key == "09_telescopic_cascode":
+            plan = build_telescopic_modular_plan(params)
+            vcat = "03_Amplifier_Topologies"
+        else:
+            plan = build_folded_modular_plan(params)
+            vcat = "03_Amplifier_Topologies"
         res = build_hierarchical_in_virtuoso(client, lib, plan, pdk, replace=replace)
         cells = [plan.top_cell, *[b.cell_name for b in plan.blocks]]
-        register_cells_in_virtuoso_category(client, lib, "03_Amplifier_Topologies", cells)
+        register_cells_in_virtuoso_category(client, lib, vcat, cells)
         caps = capture_hierarchy_schematics(client, lib, plan, out_dir, pure_canvas=True)
         return {
             "circuit": circuit_key,
             "modular": True,
-            "category": "03_Amplifier_Topologies",
+            "category": vcat,
             "cells": cells,
             "all_ok": res["all_ok"],
             "top_errors": res["top_errors"],

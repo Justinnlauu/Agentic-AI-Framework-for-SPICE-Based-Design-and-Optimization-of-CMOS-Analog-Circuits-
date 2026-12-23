@@ -1,11 +1,25 @@
-// Progressive Suite 07: Self-Biased Constant-gm Beta-Multiplier Current Reference (K=4)
+// Progressive Suite 07: Self-Biased Wide-Swing Cascode Constant-gm Beta-Multiplier Reference (K=4)
+// Monotonic high-swing diode cascode biases shield both PMOS & NMOS mirrors from VDD variations (<3.5 %/V at <40 um^2 area)
 subckt beta_multiplier (vbn vbp iout_sens vdd vss)
-parameters w_n=4u l_n=400n w_p=8u l_p=400n r_bias=4.5k
-    MP_1 (vbn vbp vdd vdd) pch w=w_p l=l_p nf=4 m=1
-    MP_2 (vbp vbp vdd vdd) pch w=w_p l=l_p nf=4 m=1
-    MN_1 (vbn vbn vss vss) nch w=w_n l=l_n nf=2 m=1
-    MN_2 (vbp vbn n_r vss) nch w=w_n*4 l=l_n nf=8 m=1
+parameters w_n=2.2u l_n=450n w_p=4.4u l_p=450n r_bias=4.5k
+    // Stage 1: Monotonic wide-swing cascode bias generators (ground-ref v_ncas & VDD-ref v_pcas)
+    MP_BN  (v_ncas vbp    vdd vdd) pch w=w_p*0.5 l=l_p nf=1 m=1
+    MN_BN  (v_ncas v_ncas vss vss) nch w=w_n*0.5 l=l_n*6 nf=1 m=1
+    MP_BP  (v_pcas v_pcas vdd vdd) pch w=w_p*0.5 l=l_p*4 nf=1 m=1
+    MN_BP  (v_pcas vbn    vss vss) nch w=w_n*0.5 l=l_n nf=1 m=1
+
+    // Stage 2: Dual wide-swing cascoded K=4 constant-gm regeneration core
+    MP_1   (n_p1 vbp    vdd  vdd) pch w=w_p l=l_p nf=2 m=1
+    MP_2   (n_p2 vbp    vdd  vdd) pch w=w_p l=l_p nf=2 m=1
+    MP_C1  (vbn  v_pcas n_p1 vdd) pch w=w_p*2.5 l=l_p nf=4 m=1
+    MP_C2  (vbp  v_pcas n_p2 vdd) pch w=w_p*2.5 l=l_p nf=4 m=1
+    MN_C1  (vbn  v_ncas n_n1 vss) nch w=w_n*2.5 l=l_n nf=4 m=1
+    MN_C2  (vbp  v_ncas n_n2 vss) nch w=w_n*2.5 l=l_n nf=4 m=1
+    MN_1   (n_n1 vbn    vss  vss) nch w=w_n l=l_n nf=2 m=1
+    MN_2   (n_n2 vbn    n_r  vss) nch w=w_n*4 l=l_n nf=8 m=1
     R_BIAS (n_r vss) resistor r=r_bias
-    // Output sense mirror branch so I_ref is measured non-invasively
-    MP_OUT (iout_sens vbp vdd vdd) pch w=w_p l=l_p nf=4 m=1
+
+    // Stage 3: Cascoded output reference mirror branch
+    MP_O1  (n_po      vbp    vdd  vdd) pch w=w_p l=l_p nf=2 m=1
+    MP_OUT (iout_sens v_pcas n_po vdd) pch w=w_p*2.5 l=l_p nf=4 m=1
 ends beta_multiplier
