@@ -1,6 +1,6 @@
 # suite_09_telescopic_cascode — Circuit Summary & Verification Report
 
-Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: telescopic_cascode_ota (tier2, D = 11) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:06 UTC
+Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: telescopic_cascode_ota (tier2, D = 11) | Process: 65 nm CMOS GP | Generated: 2026-12-26 06:41 UTC
 
 ## 1. Executive Verification & Figure-of-Merit Scorecard
 

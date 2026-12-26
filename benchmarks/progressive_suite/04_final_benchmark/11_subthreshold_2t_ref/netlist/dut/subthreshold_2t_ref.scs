@@ -1,7 +1,10 @@
-// Progressive Suite 11 (Final Benchmark): Seok 2T Subthreshold CMOS Voltage Reference
-// Grounded-gate native NMOS current source + diode-connected enhancement NMOS (picowatt Zero-TC & <1 mV/V line stability)
+// Progressive Suite 11 (Final Benchmark): Picowatt Self-Cascoded 2T Subthreshold CMOS Voltage Reference
+// Matches Cheah et al. (IEEE ICS 2026) Table 2 & Fig. 2(a) [57] 65nm 2T topology:
+//   M_CAS (native NMOS cascode shield, G=vref) + M_TOP (grounded-gate native NMOS) + M_BOT (diode enhancement NMOS) + C_OUT
 subckt subthreshold_2t_ref (vref vdd vss)
-parameters w_top=2.5u l_top=3u w_bot=4.5u l_bot=3u
-    M_TOP (vdd vss vref vss) nch_nat25 w=w_top l=l_top nf=1 m=1
+parameters w_cas=0.8u l_cas=15u w_top=3.42u l_top=6u w_bot=1.8u l_bot=6u c_out=3.5p
+    M_CAS (vdd vref n_mid vss) nch_nat25 w=w_cas l=l_cas nf=1 m=1
+    M_TOP (n_mid vss vref vss) nch_nat25 w=w_top l=l_top nf=1 m=1
     M_BOT (vref vref vss vss) nch_25 w=w_bot l=l_bot nf=1 m=1
+    C_OUT (vref vss) capacitor c=c_out
 ends subthreshold_2t_ref

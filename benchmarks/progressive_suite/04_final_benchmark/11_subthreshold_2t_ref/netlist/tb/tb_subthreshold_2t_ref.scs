@@ -1,12 +1,22 @@
-// Testbench: Subthreshold 2T Voltage Reference (DC OP + Temp Sweep -40..85C + Line Sweep 0.9..1.4V)
-V_VDD (vdd 0) vsource dc=vdd_val type=dc
+// Testbench: Picowatt 2T Subthreshold Voltage Reference — Full Table-2 5-Analysis Verification
+//   1. dcOp + dcOpInfo : Quiescent V_REF, picowatt power P_DC, & weak-inversion saturation OP
+//   2. dcTemp          : Temperature sweep -40..+85 C -> Untrimmed TC (ppm/C)
+//   3. dcLine          : Supply sweep 0.20..1.40 V -> Min VDD knee & Line Sensitivity (%/V, mV/V)
+//   4. acPsrr          : AC supply injection 1 Hz..10 MHz -> PSRR @ 100 Hz & 10 kHz (dB)
+//   5. noiseOut        : Output noise PSD 0.1 Hz..100 kHz -> Integrated 0.1-10 Hz noise (uV_rms)
+//   6. tranStart       : Native self-startup (ic vref=0, PWL VDD ramp) -> Startup time T_start (ms)
+V_VDD (vdd 0) vsource dc=vdd_val mag=1 type=pwl wave=[0 0 10u vdd_val]
 V_VSS (vss 0) vsource dc=0 type=dc
-I_DUT (vref vdd vss) subthreshold_2t_ref w_top=w_top l_top=l_top w_bot=w_bot l_bot=l_bot
+I_DUT (vref vdd vss) subthreshold_2t_ref w_cas=w_cas l_cas=l_cas w_top=w_top l_top=l_top w_bot=w_bot l_bot=l_bot c_out=c_out
 
-simulatorOptions options reltol=1e-5 vabstol=1e-7 iabstol=1e-14 temp=temp_c tnom=27
+simulatorOptions options reltol=1e-5 vabstol=1e-8 iabstol=1e-15 temp=temp_c tnom=27
 dcOp dc write="spectre.dc" maxiters=200 maxsteps=10000 annotate=status
 dcOpInfo info what=oppoint where=rawfile
-dcTemp dc param=temp start=-40 stop=85 step=5 annotate=status
-dcLine dc param=vdd_val start=0.90 stop=1.40 step=0.02 annotate=status
-save vref V_VDD:p I_DUT.M_TOP:oppoint I_DUT.M_BOT:oppoint
+dcTemp dc param=temp start=-40 stop=85 step=2.5 annotate=status
+dcLine dc param=vdd_val start=0.20 stop=1.40 step=0.02 annotate=status
+acPsrr ac start=1 stop=10M dec=10 annotate=status
+noiseOut (vref 0) noise start=0.1 stop=100k dec=10 annotate=status
+tranStart tran stop=30m maxstep=0.2m ic=node annotate=status
+ic vref=0
+save vref V_VDD:p I_DUT.M_CAS:oppoint I_DUT.M_TOP:oppoint I_DUT.M_BOT:oppoint
 saveOptions options save=selected

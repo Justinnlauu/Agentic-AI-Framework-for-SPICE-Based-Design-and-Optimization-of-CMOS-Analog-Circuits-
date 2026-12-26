@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:05 UTC"
+    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-26 06:41 UTC"
   },
   {
     "op": "heading",
@@ -306,7 +306,7 @@
   },
   {
     "op": "heading",
-    "text": "Figure 7: Spectre DC Sweep Characteristic",
+    "text": "Figure 7: Spectre DC Sweep Characteristic (Temp & Line Stability)",
     "level": "3"
   },
   {

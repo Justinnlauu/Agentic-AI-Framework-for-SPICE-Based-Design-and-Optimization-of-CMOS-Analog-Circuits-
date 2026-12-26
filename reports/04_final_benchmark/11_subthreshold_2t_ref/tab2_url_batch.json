@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Total Optimization Iterations: 7 | Accepted Improvements: 5 (71%) | Post-Signoff Probes: 2 | Best Iteration: #7 (SVS = 0.0000)"
+    "text": "Total Optimization Iterations: 5 | Accepted Improvements: 3 (60%) | Post-Signoff Probes: 2 | Best Iteration: #5 (SVS = 0.0000)"
   },
   {
     "op": "heading",
@@ -20,7 +20,7 @@
   },
   {
     "op": "append",
-    "text": "Closed-loop trajectory across 7 evaluations and final hard specification margins."
+    "text": "Closed-loop trajectory across 5 evaluations and final hard specification margins."
   },
   {
     "op": "insert-image",
@@ -59,18 +59,18 @@
         "smoke",
         "1",
         "1",
-        "2.7972"
+        "0.0000"
       ],
       [
         "physics",
-        "6",
         "4",
+        "2",
         "0.0000"
       ],
       [
         "signoff",
         "2",
-        "1",
+        "0",
         "0.0000"
       ]
     ],
@@ -98,8 +98,8 @@
         "1",
         "smoke",
         "fom_tc_ppm",
-        "l_bot=3u; l_top=3u; w_bot=4.5u; w_top=2.4u",
-        "2.7972",
+        "c_out=3.5p; l_bot=6u; l_cas=15u; l_top=6u ...",
+        "0.0000",
         "baseline",
         "BEST",
         "Initial nominal baseline evaluation"
@@ -107,81 +107,61 @@
       [
         "2",
         "physics",
-        "temp_tc_ppm",
-        "w_bot: 4.5u -> 3.735u; w_top: 2.4u -> 2.89u",
-        "1.4193",
-        "-1.3779",
-        "BEST",
-        "CMOS reference skill: area-neutral symmetric Zero-TC ratio shift (octave-up, K*1.45x)"
+        "fom_tc_ppm",
+        "w_bot: 1.8u -> 1.51u; w_cas: 800n -> 670n; w_top: 3.42u -> 2.87u",
+        "0.5365",
+        "+0.5365",
+        "rejected",
+        "Holistic area compression: co-scale widths by 0.84x to reduce active gate area (43.3 um^2) & parasitic Cgs"
       ],
       [
         "3",
         "physics",
-        "temp_tc_ppm",
-        "w_bot: 3.735u -> 3.1u; w_top: 2.89u -> 3.48u",
-        "0.0318",
-        "-1.3875",
+        "fom_tc_ppm",
+        "w_cas: 800n -> 660n",
+        "0.0000",
+        "+0.0000",
         "BEST",
-        "CMOS reference skill: area-neutral symmetric Zero-TC ratio shift (octave-up, K*1.45x)"
+        "FoM/Area Pareto polish on w_cas (800n -> 660n)"
       ],
       [
         "4",
         "physics",
-        "temp_tc_ppm",
-        "w_bot: 3.1u -> 2.575u; w_top: 3.48u -> 4.19u",
-        "0.0000",
-        "-0.0318",
-        "BEST",
-        "CMOS reference skill: area-neutral symmetric Zero-TC ratio shift (octave-up, K*1.45x)"
+        "fom_tc_ppm",
+        "w_bot: 1.8u -> 1.51u; w_cas: 660n -> 550n; w_top: 3.42u -> 2.87u",
+        "0.5482",
+        "+0.5482",
+        "rejected",
+        "Holistic area compression: co-scale widths by 0.84x to reduce active gate area (41.2 um^2) & parasitic Cgs"
       ],
       [
         "5",
         "physics",
         "fom_tc_ppm",
-        "w_top: 4.19u -> 3.435u",
+        "w_cas: 660n -> 540n",
         "0.0000",
         "+0.0000",
         "BEST",
-        "FoM/Area Pareto polish on w_top (4.19u -> 3.435u)"
+        "FoM/Area Pareto polish on w_cas (660n -> 540n)"
       ],
       [
         "6",
-        "physics",
-        "fom_tc_ppm",
-        "w_top: 3.435u -> 2.815u",
-        "0.0000",
-        "+0.0000",
-        "rejected",
-        "FoM/Area Pareto polish on w_top (3.435u -> 2.815u)"
-      ],
-      [
-        "7",
-        "physics",
-        "fom_tc_ppm",
-        "w_bot: 2.575u -> 2.11u",
-        "0.0000",
-        "+0.0000",
-        "rejected",
-        "FoM/Area Pareto polish on w_bot (2.575u -> 2.11u)"
-      ],
-      [
-        "8",
         "signoff",
         "nominal_signoff_retention",
-        "w_bot: 2.575u -> 2.705u; w_top: 3.435u -> 3.605u",
+        "w_bot: 1.8u -> 1.89u; w_cas: 540n -> 570n; w_top: 3.42u -> 3.59u",
         "0.0000",
         "+0.0000",
         "SIGNOFF",
         "signoff_sensitivity_+5pct"
       ],
       [
-        "9",
+        "7",
         "signoff",
         "nominal_signoff_retention",
-        "w_bot: 2.575u -> 2.445u; w_top: 3.435u -> 3.265u",
+        "w_bot: 1.8u -> 1.71u; w_cas: 540n -> 510n; w_top: 3.42u -> 3.25u",
         "0.0000",
         "+0.0000",
-        "BEST",
+        "SIGNOFF",
         "signoff_sensitivity_-5pct"
       ]
     ],
@@ -194,71 +174,43 @@
   },
   {
     "op": "heading",
-    "text": "Iteration 1 (SVS = 2.7972, Hard Specs Passed: 4/5)",
+    "text": "Iteration 1 (SVS = 0.0000, Hard Specs Passed: 9/9)",
     "level": "3"
   },
   {
     "op": "bullet-list",
     "items": [
       "Targeted Metric: fom_tc_ppm",
-      "Parameter Update: l_bot: init -> 3u, l_top: init -> 3u, w_bot: init -> 4.5u, w_top: init -> 2.4u",
+      "Parameter Update: c_out: init -> 3.5p, l_bot: init -> 6u, l_cas: init -> 15u, l_top: init -> 6u, w_bot: init -> 1.8u, w_cas: init -> 800n",
       "Rationale: Initial nominal baseline evaluation",
-      "Remaining Gaps: temp_tc_ppm (227.8 ppm/C vs <= 60 ppm/C)"
-    ]
-  },
-  {
-    "op": "heading",
-    "text": "Iteration 2 (SVS = 1.4193, Hard Specs Passed: 4/5)",
-    "level": "3"
-  },
-  {
-    "op": "bullet-list",
-    "items": [
-      "Targeted Metric: temp_tc_ppm",
-      "Parameter Update: w_bot: 4.5u -> 3.735u, w_top: 2.4u -> 2.89u",
-      "Rationale: CMOS reference skill: area-neutral symmetric Zero-TC ratio shift (octave-up, K*1.45x)",
-      "Remaining Gaps: temp_tc_ppm (145.2 ppm/C vs <= 60 ppm/C)"
-    ]
-  },
-  {
-    "op": "heading",
-    "text": "Iteration 3 (SVS = 0.0318, Hard Specs Passed: 4/5)",
-    "level": "3"
-  },
-  {
-    "op": "bullet-list",
-    "items": [
-      "Targeted Metric: temp_tc_ppm",
-      "Parameter Update: w_bot: 3.735u -> 3.1u, w_top: 2.89u -> 3.48u",
-      "Rationale: CMOS reference skill: area-neutral symmetric Zero-TC ratio shift (octave-up, K*1.45x)",
-      "Remaining Gaps: temp_tc_ppm (61.91 ppm/C vs <= 60 ppm/C)"
-    ]
-  },
-  {
-    "op": "heading",
-    "text": "Iteration 4 (SVS = 0.0000, Hard Specs Passed: 5/5)",
-    "level": "3"
-  },
-  {
-    "op": "bullet-list",
-    "items": [
-      "Targeted Metric: temp_tc_ppm",
-      "Parameter Update: w_bot: 3.1u -> 2.575u, w_top: 3.48u -> 4.19u",
-      "Rationale: CMOS reference skill: area-neutral symmetric Zero-TC ratio shift (octave-up, K*1.45x)",
       "Remaining Gaps: None \u2014 all hard specifications met!"
     ]
   },
   {
     "op": "heading",
-    "text": "Iteration 5 (SVS = 0.0000, Hard Specs Passed: 5/5)",
+    "text": "Iteration 3 (SVS = 0.0000, Hard Specs Passed: 9/9)",
     "level": "3"
   },
   {
     "op": "bullet-list",
     "items": [
       "Targeted Metric: fom_tc_ppm",
-      "Parameter Update: w_top: 4.19u -> 3.435u",
-      "Rationale: FoM/Area Pareto polish on w_top (4.19u -> 3.435u)",
+      "Parameter Update: w_cas: 800n -> 660n",
+      "Rationale: FoM/Area Pareto polish on w_cas (800n -> 660n)",
+      "Remaining Gaps: None \u2014 all hard specifications met!"
+    ]
+  },
+  {
+    "op": "heading",
+    "text": "Iteration 5 (SVS = 0.0000, Hard Specs Passed: 9/9)",
+    "level": "3"
+  },
+  {
+    "op": "bullet-list",
+    "items": [
+      "Targeted Metric: fom_tc_ppm",
+      "Parameter Update: w_cas: 660n -> 540n",
+      "Rationale: FoM/Area Pareto polish on w_cas (660n -> 540n)",
       "Remaining Gaps: None \u2014 all hard specifications met!"
     ]
   },
@@ -270,8 +222,8 @@
   {
     "op": "bullet-list",
     "items": [
-      "Iter 6 (fom_tc_ppm): Moving w_top (3.435u -> 2.815u) regressed SVS to 0.0000 \u2014 FoM/Area Pareto polish on w_top (3.435u -> 2.815u)",
-      "Iter 7 (fom_tc_ppm): Moving w_bot (2.575u -> 2.11u) regressed SVS to 0.0000 \u2014 FoM/Area Pareto polish on w_bot (2.575u -> 2.11u)"
+      "Iter 2 (fom_tc_ppm): Moving w_bot (1.8u -> 1.51u), w_cas (800n -> 670n), w_top (3.42u -> 2.87u) regressed SVS to 0.5365 \u2014 Holistic area compression: co-scale widths by 0.84x to reduce active gate area (43.3 um^2) & parasitic Cgs",
+      "Iter 4 (fom_tc_ppm): Moving w_bot (1.8u -> 1.51u), w_cas (660n -> 550n), w_top (3.42u -> 2.87u) regressed SVS to 0.5482 \u2014 Holistic area compression: co-scale widths by 0.84x to reduce active gate area (41.2 um^2) & parasitic Cgs"
     ]
   }
 ]

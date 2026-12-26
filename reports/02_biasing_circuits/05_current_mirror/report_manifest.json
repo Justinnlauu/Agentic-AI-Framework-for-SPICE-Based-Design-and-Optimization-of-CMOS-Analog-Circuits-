@@ -39,7 +39,7 @@
     },
     {
       "id": "dc_sweep",
-      "title": "Spectre DC Sweep Characteristic",
+      "title": "Spectre DC Sweep Characteristic (Temp & Line Stability)",
       "file": "figures/dc_sweep.png"
     },
     {

@@ -91,9 +91,11 @@ def _summarize_key_metrics(spec: DesignSpec, best_metrics: dict[str, Any]) -> st
         ("r_out_dc_ohm", "Rout", "kOhm", 1e-3),
         ("v_out_min_v", "Vmin", "V", 1.0),
         ("i_ref_a", "Iref", "uA", 1e6),
-        ("line_sens_pct_v", "Line", "%/V", 1.0),
         ("v_ref_v", "Vref", "mV", 1e3),
         ("temp_tc_ppm", "TC", "ppm/C", 1.0),
+        ("line_sens_pct_v", "LS", "%/V", 1.0),
+        ("psrr_100hz_db", "PSRR", "dB", 1.0),
+        ("vdd_min_v", "Vdd_min", "V", 1.0),
         ("line_reg_mv_v", "Line", "mV/V", 1.0),
         ("p_dc_w", "P", "uW", 1e6),
     )
@@ -105,11 +107,15 @@ def _summarize_key_metrics(spec: DesignSpec, best_metrics: dict[str, Any]) -> st
                 parts.append(f"{lbl}={v/1000.0:.2f} MOhm")
             elif k == "p_dc_w" and v >= 1000.0:
                 parts.append(f"{lbl}={v/1000.0:.2f} mW")
+            elif k == "p_dc_w" and v < 1e-3:
+                parts.append(f"{lbl}={v*1e6:.1f} pW")
             elif k == "p_dc_w" and v < 1.0:
                 parts.append(f"{lbl}={v*1000.0:.1f} nW")
+            elif k == "line_sens_pct_v" and v < 0.2:
+                parts.append(f"{lbl}={v:.4f} {unit}")
             else:
                 parts.append(f"{lbl}={v:.2f} {unit}")
-    return ", ".join(parts[:5])
+    return ", ".join(parts[:6])
 
 
 def run_progressive_suite(

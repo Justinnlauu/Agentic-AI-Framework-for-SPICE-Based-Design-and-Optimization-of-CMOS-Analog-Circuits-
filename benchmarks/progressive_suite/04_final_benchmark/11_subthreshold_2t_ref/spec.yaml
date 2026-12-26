@@ -1,11 +1,11 @@
 project_name: suite_11_subthreshold_2t_ref
 circuit_type: subthreshold_2t_ref
 tier: tier3
-tunable_dim_d: 4
+tunable_dim_d: 7
 nominal_only: true
 polarity: nmos
-vdd_v: 1.2
-i_ref_a: 1.0e-09
+vdd_v: 0.60
+i_ref_a: 2.5e-10
 target_ratio: 1.0
 v_out_nom_v: 0.32
 temp_c: 27.0
@@ -14,17 +14,21 @@ tb_netlists:
 - netlist/tb/tb_subthreshold_2t_ref.scs
 run_netlist: netlist/runs/run_base.scs
 testbench_vars:
-  vdd_val: 1.2
+  vdd_val: 0.60
   temp_c: 27.0
 device_roles:
-- inst: M_TOP
+- inst: M_CAS
   expected_region: saturation
-  min_sat_margin_v: 0.1
-  role_note: Grounded-gate native NMOS subthreshold current generator
+  min_sat_margin_v: 0.025
+  role_note: Self-biased native NMOS cascode shield (boosts PSRR & line rejection)
+- inst: M_TOP
+  expected_region: any
+  min_sat_margin_v: 0.08
+  role_note: Grounded-gate native NMOS deep-subthreshold current generator (Vgs = -Vref)
 - inst: M_BOT
   expected_region: saturation
-  min_sat_margin_v: 0.1
-  role_note: Diode-connected enhancement NMOS subthreshold clamp
+  min_sat_margin_v: 0.15
+  role_note: Diode-connected enhancement NMOS subthreshold reference clamp
 metric_extractors:
 - name: v_ref_v
   kind: dc_scalar
@@ -34,83 +38,170 @@ metric_extractors:
   signal: vref
   options:
     t_nom_c: 27.0
+- name: vdd_min_v
+  kind: dc_vdd_min_v
+  signal: vref
+  options:
+    sweep_var: vdd_val
+    vdd_ref_v: 1.0
+    tol_pct: 1.0
+- name: line_sens_pct_v
+  kind: dc_line_sens_pct_v
+  signal: vref
+  options:
+    sweep_var: vdd_val
+    vdd_start_v: 0.45
+    vdd_stop_v: 1.40
+    vdd_nom_v: 0.60
 - name: line_reg_mv_v
   kind: dc_line_reg_mv_v
   signal: vref
   options:
     sweep_var: vdd_val
+    vdd_start_v: 0.45
+    vdd_stop_v: 1.40
+- name: psrr_100hz_db
+  kind: ac_psrr_db
+  signal: vref
+  options:
+    f_eval_hz: 100.0
+- name: startup_time_s
+  kind: tran_settling_time_s
+  signal: vref
+  options:
+    tol_pct: 1.0
+- name: output_noise_v
+  kind: noise_integrated_rms
+  signal: out
+  options:
+    f_min_hz: 0.1
+    f_max_hz: 10.0
 - name: p_dc_w
   kind: dc_power_w
   signal: V_VDD:p
+  options:
+    vdd_v: 0.60
 - name: fom_tc_ppm
   kind: expr
   options:
-    formula: temp_tc_ppm
+    formula: temp_tc_ppm + 120.0 * line_sens_pct_v
 parameters:
+- name: w_cas
+  min_val: 5.0e-07
+  max_val: 4.0e-06
+  grid: 1.0e-08
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_CAS:w
+- name: l_cas
+  min_val: 4.0e-06
+  max_val: 1.8e-05
+  grid: 5.0e-08
+  kind: float
+  unit: m
+  cdf_targets:
+  - M_CAS:l
 - name: w_top
-  min_val: 8.0e-07
-  max_val: 3.0e-05
-  grid: 5.0e-09
+  min_val: 1.2e-06
+  max_val: 8.0e-06
+  grid: 1.0e-08
   kind: float
   unit: m
   cdf_targets:
   - M_TOP:w
 - name: l_top
-  min_val: 5.0e-07
+  min_val: 3.0e-06
   max_val: 1.0e-05
-  grid: 5.0e-09
+  grid: 5.0e-08
   kind: float
   unit: m
   cdf_targets:
   - M_TOP:l
 - name: w_bot
-  min_val: 8.0e-07
-  max_val: 3.0e-05
-  grid: 5.0e-09
+  min_val: 1.2e-06
+  max_val: 6.0e-06
+  grid: 1.0e-08
   kind: float
   unit: m
   cdf_targets:
   - M_BOT:w
 - name: l_bot
-  min_val: 5.0e-07
+  min_val: 3.0e-06
   max_val: 1.0e-05
-  grid: 5.0e-09
+  grid: 5.0e-08
   kind: float
   unit: m
   cdf_targets:
   - M_BOT:l
+- name: c_out
+  min_val: 1.0e-12
+  max_val: 6.0e-12
+  grid: 1.0e-13
+  kind: float
+  unit: F
+  cdf_targets:
+  - C_OUT:c
 constraints:
 - metric: v_ref_v
   op: '>='
-  target: 0.2
+  target: 0.28
   weight: 2.0
   hard: true
   unit: V
   category: other
 - metric: temp_tc_ppm
   op: <=
-  target: 60.0
-  weight: 3.0
+  target: 25.0
+  weight: 4.0
   hard: true
   unit: ppm/C
   category: other
-- metric: line_reg_mv_v
+- metric: line_sens_pct_v
   op: <=
-  target: 15.0
+  target: 0.06
+  weight: 3.0
+  hard: true
+  unit: '%/V'
+  category: other
+- metric: vdd_min_v
+  op: <=
+  target: 0.40
+  weight: 2.5
+  hard: true
+  unit: V
+  category: other
+- metric: psrr_100hz_db
+  op: <=
+  target: -75.0
+  weight: 3.0
+  hard: true
+  unit: dB
+  category: other
+- metric: startup_time_s
+  op: <=
+  target: 2.0e-03
   weight: 2.0
   hard: true
-  unit: mV/V
+  unit: s
+  category: other
+- metric: output_noise_v
+  op: <=
+  target: 5.0e-06
+  weight: 2.0
+  hard: true
+  unit: V
   category: other
 - metric: p_dc_w
   op: <=
-  target: 5.0e-06
-  weight: 1.5
+  target: 2.5e-10
+  weight: 2.5
   hard: true
   unit: W
   category: power_ceiling
 - metric: min_sat_margin_v
   op: '>='
-  target: 0.1
+  target: 0.025
   weight: 2.0
   hard: true
   unit: V
@@ -118,7 +209,10 @@ constraints:
 objective_metric: fom_tc_ppm
 objective_sense: min
 initial_params:
-  w_top: 2.4e-06
-  l_top: 3.0e-06
-  w_bot: 4.5e-06
-  l_bot: 3.0e-06
+  w_cas: 8.0e-07
+  l_cas: 1.5e-05
+  w_top: 3.42e-06
+  l_top: 6.0e-06
+  w_bot: 1.8e-06
+  l_bot: 6.0e-06
+  c_out: 3.5e-12

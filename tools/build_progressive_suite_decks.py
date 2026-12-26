@@ -587,33 +587,39 @@ include "../tb/tb_beta_multiplier.scs"
         d11,
         dut_name="subthreshold_2t_ref",
         dut_scs="""
-// Progressive Suite 11 (Final Benchmark): Seok 2T Subthreshold CMOS Voltage Reference
-// Grounded-gate native NMOS current source + diode-connected enhancement NMOS (picowatt Zero-TC & <1 mV/V line stability)
+// Progressive Suite 11 (Final Benchmark): Picowatt Self-Cascoded 2T Subthreshold CMOS Voltage Reference
+// Matches Cheah et al. (IEEE ICS 2026) Table 2 & Fig. 2(a) [57] 65nm 2T topology
 subckt subthreshold_2t_ref (vref vdd vss)
-parameters w_top=2.5u l_top=3u w_bot=4.5u l_bot=3u
-    M_TOP (vdd vss vref vss) nch_nat25 w=w_top l=l_top nf=1 m=1
+parameters w_cas=0.8u l_cas=15u w_top=3.42u l_top=6u w_bot=1.8u l_bot=6u c_out=3.5p
+    M_CAS (vdd vref n_mid vss) nch_nat25 w=w_cas l=l_cas nf=1 m=1
+    M_TOP (n_mid vss vref vss) nch_nat25 w=w_top l=l_top nf=1 m=1
     M_BOT (vref vref vss vss) nch_25 w=w_bot l=l_bot nf=1 m=1
+    C_OUT (vref vss) capacitor c=c_out
 ends subthreshold_2t_ref
 """,
         tb_scs="""
-// Testbench: Subthreshold 2T Voltage Reference (DC OP + Temp Sweep -40..85C + Line Sweep 0.9..1.4V)
-V_VDD (vdd 0) vsource dc=vdd_val type=dc
+// Testbench: Picowatt 2T Subthreshold Voltage Reference — Full Table-2 5-Analysis Verification
+V_VDD (vdd 0) vsource dc=vdd_val mag=1 type=pwl wave=[0 0 10u vdd_val]
 V_VSS (vss 0) vsource dc=0 type=dc
-I_DUT (vref vdd vss) subthreshold_2t_ref w_top=w_top l_top=l_top w_bot=w_bot l_bot=l_bot
+I_DUT (vref vdd vss) subthreshold_2t_ref w_cas=w_cas l_cas=l_cas w_top=w_top l_top=l_top w_bot=w_bot l_bot=l_bot c_out=c_out
 
-simulatorOptions options reltol=1e-5 vabstol=1e-7 iabstol=1e-14 temp=temp_c tnom=27
+simulatorOptions options reltol=1e-5 vabstol=1e-8 iabstol=1e-15 temp=temp_c tnom=27
 dcOp dc write="spectre.dc" maxiters=200 maxsteps=10000 annotate=status
 dcOpInfo info what=oppoint where=rawfile
-dcTemp dc param=temp start=-40 stop=85 step=5 annotate=status
-dcLine dc param=vdd_val start=0.90 stop=1.40 step=0.02 annotate=status
-save vref V_VDD:p I_DUT.M_TOP:oppoint I_DUT.M_BOT:oppoint
+dcTemp dc param=temp start=-40 stop=85 step=2.5 annotate=status
+dcLine dc param=vdd_val start=0.20 stop=1.40 step=0.02 annotate=status
+acPsrr ac start=1 stop=10M dec=10 annotate=status
+noiseOut (vref 0) noise start=0.1 stop=100k dec=10 annotate=status
+tranStart tran stop=30m maxstep=0.2m ic=node annotate=status
+ic vref=0
+save vref V_VDD:p I_DUT.M_CAS:oppoint I_DUT.M_TOP:oppoint I_DUT.M_BOT:oppoint
 saveOptions options save=selected
 """,
         run_scs="""
 simulator lang=spectre
 global 0
 
-parameters vdd_val=1.2 temp_c=27 w_top=2.4u l_top=3u w_bot=4.5u l_bot=3u
+parameters vdd_val=0.60 temp_c=27 w_cas=0.8u l_cas=15u w_top=3.42u l_top=6u w_bot=1.8u l_bot=6u c_out=3.5p
 
 // Portable placeholder models (overlaid cleanly onto commercial 65nm thick-oxide native + standard models via --model-overlay)
 model nch_nat25 bsim4 type=n vth0=0.02
@@ -626,45 +632,63 @@ include "../tb/tb_subthreshold_2t_ref.scs"
             "project_name": "suite_11_subthreshold_2t_ref",
             "circuit_type": "subthreshold_2t_ref",
             "tier": "tier3",
-            "tunable_dim_d": 4,
+            "tunable_dim_d": 7,
             "nominal_only": True,
             "polarity": "nmos",
-            "vdd_v": 1.2,
-            "i_ref_a": 1.0e-9,
+            "vdd_v": 0.60,
+            "i_ref_a": 2.5e-10,
             "target_ratio": 1.0,
             "v_out_nom_v": 0.32,
             "temp_c": 27.0,
             "dut_netlist": "netlist/dut/subthreshold_2t_ref.scs",
             "tb_netlists": ["netlist/tb/tb_subthreshold_2t_ref.scs"],
             "run_netlist": "netlist/runs/run_base.scs",
-            "testbench_vars": {"vdd_val": 1.2, "temp_c": 27.0},
+            "testbench_vars": {"vdd_val": 0.60, "temp_c": 27.0},
             "device_roles": [
-                {"inst": "M_TOP", "expected_region": "saturation", "min_sat_margin_v": 0.10, "role_note": "Grounded-gate native NMOS subthreshold current generator"},
-                {"inst": "M_BOT", "expected_region": "saturation", "min_sat_margin_v": 0.10, "role_note": "Diode-connected enhancement NMOS subthreshold clamp"},
+                {"inst": "M_CAS", "expected_region": "saturation", "min_sat_margin_v": 0.025, "role_note": "Self-biased native NMOS cascode shield"},
+                {"inst": "M_TOP", "expected_region": "any", "min_sat_margin_v": 0.08, "role_note": "Grounded-gate native NMOS subthreshold current generator"},
+                {"inst": "M_BOT", "expected_region": "saturation", "min_sat_margin_v": 0.15, "role_note": "Diode-connected enhancement NMOS subthreshold clamp"},
             ],
             "metric_extractors": [
                 {"name": "v_ref_v", "kind": "dc_scalar", "signal": "vref"},
                 {"name": "temp_tc_ppm", "kind": "dc_temp_tc_ppm", "signal": "vref", "options": {"t_nom_c": 27.0}},
-                {"name": "line_reg_mv_v", "kind": "dc_line_reg_mv_v", "signal": "vref", "options": {"sweep_var": "vdd_val"}},
-                {"name": "p_dc_w", "kind": "dc_power_w", "signal": "V_VDD:p"},
-                {"name": "fom_tc_ppm", "kind": "expr", "options": {"formula": "temp_tc_ppm"}},
+                {"name": "vdd_min_v", "kind": "dc_vdd_min_v", "signal": "vref", "options": {"sweep_var": "vdd_val", "vdd_ref_v": 1.0, "tol_pct": 1.0}},
+                {"name": "line_sens_pct_v", "kind": "dc_line_sens_pct_v", "signal": "vref", "options": {"sweep_var": "vdd_val", "vdd_start_v": 0.45, "vdd_stop_v": 1.40, "vdd_nom_v": 0.60}},
+                {"name": "line_reg_mv_v", "kind": "dc_line_reg_mv_v", "signal": "vref", "options": {"sweep_var": "vdd_val", "vdd_start_v": 0.45, "vdd_stop_v": 1.40}},
+                {"name": "psrr_100hz_db", "kind": "ac_psrr_db", "signal": "vref", "options": {"f_eval_hz": 100.0}},
+                {"name": "startup_time_s", "kind": "tran_settling_time_s", "signal": "vref", "options": {"tol_pct": 1.0}},
+                {"name": "output_noise_v", "kind": "noise_integrated_rms", "signal": "out", "options": {"f_min_hz": 0.1, "f_max_hz": 10.0}},
+                {"name": "p_dc_w", "kind": "dc_power_w", "signal": "V_VDD:p", "options": {"vdd_v": 0.60}},
+                {"name": "fom_tc_ppm", "kind": "expr", "options": {"formula": "temp_tc_ppm + 120.0 * line_sens_pct_v"}},
             ],
             "parameters": [
-                {"name": "w_top", "min_val": 8.0e-7, "max_val": 3.0e-5, "grid": 5.0e-9, "kind": "float", "unit": "m", "cdf_targets": ["M_TOP:w"]},
-                {"name": "l_top", "min_val": 5.0e-7, "max_val": 1.0e-5, "grid": 5.0e-9, "kind": "float", "unit": "m", "cdf_targets": ["M_TOP:l"]},
-                {"name": "w_bot", "min_val": 8.0e-7, "max_val": 3.0e-5, "grid": 5.0e-9, "kind": "float", "unit": "m", "cdf_targets": ["M_BOT:w"]},
-                {"name": "l_bot", "min_val": 5.0e-7, "max_val": 1.0e-5, "grid": 5.0e-9, "kind": "float", "unit": "m", "cdf_targets": ["M_BOT:l"]},
+                {"name": "w_cas", "min_val": 5.0e-7, "max_val": 4.0e-6, "grid": 1.0e-8, "kind": "float", "unit": "m", "cdf_targets": ["M_CAS:w"]},
+                {"name": "l_cas", "min_val": 4.0e-6, "max_val": 1.8e-5, "grid": 5.0e-8, "kind": "float", "unit": "m", "cdf_targets": ["M_CAS:l"]},
+                {"name": "w_top", "min_val": 1.2e-6, "max_val": 8.0e-6, "grid": 1.0e-8, "kind": "float", "unit": "m", "cdf_targets": ["M_TOP:w"]},
+                {"name": "l_top", "min_val": 3.0e-6, "max_val": 1.0e-5, "grid": 5.0e-8, "kind": "float", "unit": "m", "cdf_targets": ["M_TOP:l"]},
+                {"name": "w_bot", "min_val": 1.2e-6, "max_val": 6.0e-6, "grid": 1.0e-8, "kind": "float", "unit": "m", "cdf_targets": ["M_BOT:w"]},
+                {"name": "l_bot", "min_val": 3.0e-6, "max_val": 1.0e-5, "grid": 5.0e-8, "kind": "float", "unit": "m", "cdf_targets": ["M_BOT:l"]},
+                {"name": "c_out", "min_val": 1.0e-12, "max_val": 6.0e-12, "grid": 1.0e-13, "kind": "float", "unit": "F", "cdf_targets": ["C_OUT:c"]},
             ],
             "constraints": [
-                {"metric": "v_ref_v", "op": ">=", "target": 0.20, "weight": 2.0, "hard": True, "unit": "V", "category": "other"},
-                {"metric": "temp_tc_ppm", "op": "<=", "target": 60.0, "weight": 3.0, "hard": True, "unit": "ppm/C", "category": "other"},
-                {"metric": "line_reg_mv_v", "op": "<=", "target": 15.0, "weight": 2.0, "hard": True, "unit": "mV/V", "category": "other"},
-                {"metric": "p_dc_w", "op": "<=", "target": 5.0e-6, "weight": 1.5, "hard": True, "unit": "W", "category": "power_ceiling"},
-                {"metric": "min_sat_margin_v", "op": ">=", "target": 0.10, "weight": 2.0, "hard": True, "unit": "V", "category": "min_sat_margin"},
+                {"metric": "v_ref_v", "op": ">=", "target": 0.28, "weight": 2.0, "hard": True, "unit": "V", "category": "other"},
+                {"metric": "temp_tc_ppm", "op": "<=", "target": 25.0, "weight": 4.0, "hard": True, "unit": "ppm/C", "category": "other"},
+                {"metric": "line_sens_pct_v", "op": "<=", "target": 0.06, "weight": 3.0, "hard": True, "unit": "%/V", "category": "other"},
+                {"metric": "vdd_min_v", "op": "<=", "target": 0.40, "weight": 2.5, "hard": True, "unit": "V", "category": "other"},
+                {"metric": "psrr_100hz_db", "op": "<=", "target": -75.0, "weight": 3.0, "hard": True, "unit": "dB", "category": "other"},
+                {"metric": "startup_time_s", "op": "<=", "target": 2.0e-3, "weight": 2.0, "hard": True, "unit": "s", "category": "other"},
+                {"metric": "output_noise_v", "op": "<=", "target": 5.0e-6, "weight": 2.0, "hard": True, "unit": "V", "category": "other"},
+                {"metric": "p_dc_w", "op": "<=", "target": 2.5e-10, "weight": 2.5, "hard": True, "unit": "W", "category": "power_ceiling"},
+                {"metric": "min_sat_margin_v", "op": ">=", "target": 0.025, "weight": 2.0, "hard": True, "unit": "V", "category": "min_sat_margin"},
             ],
             "objective_metric": "fom_tc_ppm",
             "objective_sense": "min",
-            "initial_params": {"w_top": 2.4e-6, "l_top": 3.0e-6, "w_bot": 4.5e-6, "l_bot": 3.0e-6},
+            "initial_params": {
+                "w_cas": 8.0e-7, "l_cas": 1.5e-5,
+                "w_top": 3.42e-6, "l_top": 6.0e-6,
+                "w_bot": 1.8e-6, "l_bot": 6.0e-6,
+                "c_out": 3.5e-12,
+            },
         },
     )
     built.append(d11)

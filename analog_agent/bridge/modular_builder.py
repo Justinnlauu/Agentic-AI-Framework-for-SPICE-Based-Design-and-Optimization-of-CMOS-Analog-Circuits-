@@ -772,6 +772,51 @@ def build_modular_plan_for_circuit(
             ],
         )
 
+    if spec.circuit_type.lower() == "subthreshold_2t_ref":
+        return HierarchicalCircuitPlan(
+            top_cell=f"{prefix}_top",
+            circuit_type=spec.circuit_type,
+            title="Picowatt Self-Cascoded 2T Voltage Reference (Cheah et al. Table 2 / Fig. 2a)",
+            blocks=[
+                SubBlockSpec(
+                    inst_name="I_CAS_SHIELD",
+                    cell_name=f"{prefix}_cas_shield",
+                    title="Stage 1: Self-Biased Native Cascode Shield",
+                    role="cascode_stage",
+                    inputs=["VDD", "VREF (FB)"],
+                    outputs=["N_MID"],
+                    supplies=["VDD", "VSS"],
+                    devices=["M_CAS"],
+                    summary="Narrow long-L native NMOS (G=VREF) boosting PSRR (>80 dB) and line rejection (<0.05%/V) with zero headroom penalty.",
+                ),
+                SubBlockSpec(
+                    inst_name="I_2T_CORE",
+                    cell_name=f"{prefix}_2t_core",
+                    title="Stage 2: Zero-TC 2T Subthreshold Core & C_OUT",
+                    role="bias_mirror",
+                    inputs=["N_MID"],
+                    outputs=["VREF"],
+                    supplies=["VSS"],
+                    devices=["M_TOP", "M_BOT", "C_OUT"],
+                    summary="Grounded-gate native NMOS (M_TOP) + diode enhancement NMOS (M_BOT) achieving untrimmed Zero-TC (<20 ppm/C) & native self-start.",
+                ),
+            ],
+            top_pins=[("VREF", "output"), ("VDD", "inputOutput"), ("VSS", "inputOutput")],
+            connections={
+                "I_CAS_SHIELD": {"VDD": "VDD", "VREF": "VREF", "N_MID": "N_MID", "VSS": "VSS"},
+                "I_2T_CORE": {"N_MID": "N_MID", "VREF": "VREF", "VSS": "VSS"},
+            },
+            inter_stage_nets=[
+                ("I_CAS_SHIELD", "I_2T_CORE", "N_MID (Shielded Rail)"),
+                ("I_2T_CORE", "I_CAS_SHIELD", "VREF (Self-Bias FB)"),
+            ],
+            params=p,
+            notes=[
+                "Follows Cheah et al. (IEEE ICS 2026) Table 2 & Fig. 2(a) [57] 65nm self-cascoded 2T topology.",
+                "Native self-startup from V_REF(0)=0 V with no auxiliary startup circuit required.",
+            ],
+        )
+
     # Generic fallback plan for Tier-1 or custom topologies
     dev_names = [r.inst for r in spec.device_roles] or [spec.circuit_type]
     return HierarchicalCircuitPlan(

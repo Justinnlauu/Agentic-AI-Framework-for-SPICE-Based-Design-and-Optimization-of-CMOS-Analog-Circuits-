@@ -23,19 +23,29 @@
       "file": "figures/topology_diagram.png"
     },
     {
-      "id": "mod_i_core",
-      "title": "Module I_CORE Virtuoso Schematic \u2014 Core Stage (subthreshold_2t_ref) (c11_subthreshold_2t_ref)",
+      "id": "sch_extra_1",
+      "title": "Virtuoso Schematic Capture (c11_subthreshold_2t_ref)",
       "file": "figures/c11_subthreshold_2t_ref.png"
     },
     {
-      "id": "adel_viva",
-      "title": "Cadence Virtuoso ADE L / ViVA Result Graph",
-      "file": "figures/vb_adel_viva_11_subthreshold_2t_ref.png"
+      "id": "dc_sweep",
+      "title": "Spectre DC Sweep Characteristic (Temp & Line Stability)",
+      "file": "figures/dc_sweep.png"
     },
     {
-      "id": "dc_sweep",
-      "title": "Spectre DC Sweep Characteristic",
-      "file": "figures/dc_sweep.png"
+      "id": "psrr_response",
+      "title": "Spectre AC Power-Supply Rejection Ratio (PSRR vs. Frequency)",
+      "file": "figures/psrr_response.png"
+    },
+    {
+      "id": "tran_startup",
+      "title": "Spectre Transient Self-Startup Response",
+      "file": "figures/tran_startup.png"
+    },
+    {
+      "id": "output_noise",
+      "title": "Spectre Output Voltage Noise Spectral Density",
+      "file": "figures/output_noise.png"
     },
     {
       "id": "op_headroom",

@@ -1021,7 +1021,7 @@ def _run_one_extractor(
             return None
         return ((max(vs) - min(vs)) / (v_nom * dt)) * 1e6
 
-    if kind in ("dc_line_reg_mv_v", "dc_line_sens_pct_v"):
+    if kind == "dc_vdd_min_v":
         sw_data = _load(("dcLine.dc", "line.dc", "vdd_sweep.dc"))
         if not sw_data:
             return None
@@ -1032,6 +1032,35 @@ def _run_one_extractor(
             return None
         xs = [c.real for c in x_vec_c]
         ys = [abs(c.real) if opts.get("abs", False) else c.real for c in y_vec_c]
+        ref_x = float(opts.get("vdd_ref_v", max(spec.vdd_v, 0.9)))
+        ref_idx = min(range(len(xs)), key=lambda i: abs(xs[i] - ref_x))
+        y_ref = abs(ys[ref_idx])
+        if y_ref <= 1e-12:
+            return None
+        tol_frac = float(opts.get("tol_pct", 1.0)) / 100.0
+        for x_pt, y_pt in zip(xs, ys):
+            if abs(abs(y_pt) - y_ref) / y_ref <= tol_frac:
+                return x_pt
+        return xs[-1]
+
+    if kind in ("dc_line_reg_mv_v", "dc_line_sens_pct_v"):
+        sw_data = _load(("dcLine.dc", "line.dc", "vdd_sweep.dc"))
+        if not sw_data:
+            return None
+        x_key = str(opts.get("sweep_var", "vdd_val"))
+        x_vec_c = _read_signal_vector(sw_data, x_key) or _read_signal_vector(sw_data, "vdd_val") or _read_signal_vector(sw_data, "dc")
+        y_vec_c = _read_signal_vector(sw_data, ext.signal)
+        if not x_vec_c or not y_vec_c or len(x_vec_c) < 2 or len(x_vec_c) != len(y_vec_c):
+            return None
+        xs_all = [c.real for c in x_vec_c]
+        ys_all = [abs(c.real) if opts.get("abs", False) else c.real for c in y_vec_c]
+        x_lo = float(opts.get("vdd_start_v", xs_all[0]))
+        x_hi = float(opts.get("vdd_stop_v", xs_all[-1]))
+        pts = [(x, y) for x, y in zip(xs_all, ys_all) if x_lo - 1e-9 <= x <= x_hi + 1e-9]
+        if len(pts) < 2:
+            pts = list(zip(xs_all, ys_all))
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
         dx = max(xs) - min(xs)
         if dx <= 1e-9:
             return None
@@ -1060,7 +1089,7 @@ def _run_one_extractor(
         return mag_lin
 
     if kind.startswith("ac_"):
-        ac_data = _load(("ac.ac", "ac.ac.ac", "ac_zout.ac", "stb.stb", "loopgain.stb"))
+        ac_data = _load(("ac.ac", "ac.ac.ac", "acPsrr.ac", "ac_zout.ac", "stb.stb", "loopgain.stb"))
         bode = extract_ac_bode(ac_data, ext.signal, ext.ref_signal)
         if bode is None:
             return None
@@ -1075,6 +1104,12 @@ def _run_one_extractor(
             ref_idx = min(range(len(freqs)), key=lambda i: abs(freqs[i] - f_eval))
         elif opts.get("from_peak", False):
             ref_idx = max(range(len(mag_db)), key=lambda i: mag_db[i])
+
+        if kind == "ac_psrr_db":
+            f_eval = float(opts.get("f_eval_hz", 100.0))
+            p_idx = min(range(len(freqs)), key=lambda i: abs(freqs[i] - f_eval))
+            # Negative dB convention (e.g. -70 dB = 70 dB rejection) matching IEEE Table 2
+            return mag_db[p_idx]
 
         if kind == "ac_gain_db":
             gain_val = mag_db[ref_idx]
@@ -1134,7 +1169,7 @@ def _run_one_extractor(
             return (max(gd_vals) - min(gd_vals)) if len(gd_vals) >= 2 else None
 
     if kind.startswith("tran_"):
-        tr_data = _load(("tran.tran.tran", "tran.tran"))
+        tr_data = _load(("tran.tran.tran", "tran.tran", "tranStart.tran.tran", "tranStart.tran"))
         if not tr_data:
             return None
         t_c = _read_signal_vector(tr_data, "time")
@@ -1213,7 +1248,7 @@ def _run_one_extractor(
     if kind == "noise_integrated_rms":
         from virtuoso_bridge.spectre.psf import frequency_hz
 
-        ns_data = _load(("noise.noise", "noise.noise.noise"))
+        ns_data = _load(("noise.noise", "noise.noise.noise", "noiseOut.noise"))
         if not ns_data or "freq" not in ns_data:
             return None
         freqs = frequency_hz(dict(ns_data))

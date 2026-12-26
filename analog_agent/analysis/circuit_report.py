@@ -190,7 +190,7 @@ def _locate_winning_raw_dir(project_dir: Path, best_iter_id: int | None) -> Path
         if d.is_dir():
             candidates.append(d)
     for d in candidates:
-        for sub in (d / "r" / "run.raw", d / "raw" / "run.raw", d / "r", d / "raw", d):
+        for sub in (d / "run.raw", d / "r" / "run.raw", d / "raw" / "run.raw", d / "r", d / "raw", d):
             if sub.is_dir() and (any(sub.glob("*.dc")) or any(sub.glob("*.ac"))):
                 return sub
     for raw_d in sorted(runs_dir.rglob("run.raw")):
@@ -579,6 +579,8 @@ def plot_dc_sweep_response(
     spec: DesignSpec,
     digest: AnalysisDigest | None,
     out_png: str | Path,
+    *,
+    corner_raw_dirs: Mapping[str, Path] | None = None,
 ) -> Path | None:
     """Plot Spectre DC Sweeps: mirror I_out(V_out), 2T/BGR V_ref(T) + V_ref(VDD), or Beta-Mult I_ref(VDD)."""
     from virtuoso_bridge.spectre.psf import read_psf_ascii, vector
@@ -627,30 +629,72 @@ def plot_dc_sweep_response(
         has_l_i = bool(l_data and ("V_SENS:p" in l_data or "V_SENS.p" in l_data) and any(k in l_data for k in ("vdd_val", "dc")))
 
         if has_t and has_l_v:
-            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.0, 4.2), dpi=180)
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.4, 4.4), dpi=180)
             t_key = "temp" if "temp" in t_data else "temp_c"
             t_vec = [float(x.real) for x in vector(t_data, t_key)]
             v_mv_t = [float(x.real) * 1e3 for x in vector(t_data, "vref")]
             tc_lbl = f" (TC = {metrics['temp_tc_ppm']:.1f} ppm/C)" if metrics.get("temp_tc_ppm") is not None else ""
-            ax1.plot(t_vec, v_mv_t, color="#1a73e8", linewidth=2.2, label="V_ref(T)")
-            ax1.set_xlabel("Temperature (C)", fontweight="bold")
-            ax1.set_ylabel("Reference Voltage V_ref (mV)", fontweight="bold")
-            ax1.set_title(f"Temperature Stability{tc_lbl}", fontsize=10.2, fontweight="bold")
-            ax1.grid(True, alpha=0.28)
-            ax1.legend(fontsize=8.5)
+            ax1.plot(t_vec, v_mv_t, color="#1a73e8", linewidth=2.3, label="Nominal (tt)")
 
             l_key = "vdd_val" if "vdd_val" in l_data else "dc"
             vdd_vec = [float(x.real) for x in vector(l_data, l_key)]
             v_mv_l = [float(x.real) * 1e3 for x in vector(l_data, "vref")]
-            ls_lbl = f" ({metrics['line_reg_mv_v']:.2f} mV/V)" if metrics.get("line_reg_mv_v") is not None else ""
-            ax2.plot(vdd_vec, v_mv_l, color="#137333", linewidth=2.2, label="V_ref(VDD)")
+            ax2.plot(vdd_vec, v_mv_l, color="#137333", linewidth=2.3, label="Nominal (tt)")
+
+            if corner_raw_dirs:
+                c_styles = {"ss": ("#e37400", "--"), "ff": ("#9334e6", "-.")}
+                for clbl, cdir in corner_raw_dirs.items():
+                    low = clbl.lower()
+                    if "tt" in low:
+                        continue
+                    rc = _resolve_raw_dir(cdir)
+                    if rc is None:
+                        continue
+                    col, ls = next((st for k, st in c_styles.items() if k in low), ("#5f6368", ":"))
+                    tf_c = find_first_psf_file(rc, ("dcTemp.dc", "temp_sweep.dc"))
+                    if tf_c is not None:
+                        td_c = read_psf_ascii(tf_c)
+                        tk_c = "temp" if "temp" in td_c else "temp_c"
+                        if tk_c in td_c and "vref" in td_c:
+                            ax1.plot(
+                                [float(x.real) for x in vector(td_c, tk_c)],
+                                [float(x.real) * 1e3 for x in vector(td_c, "vref")],
+                                color=col, linestyle=ls, linewidth=1.6, alpha=0.85, label=clbl,
+                            )
+                    lf_c = find_first_psf_file(rc, ("dcLine.dc", "line.dc"))
+                    if lf_c is not None:
+                        ld_c = read_psf_ascii(lf_c)
+                        lk_c = "vdd_val" if "vdd_val" in ld_c else "dc"
+                        if lk_c in ld_c and "vref" in ld_c:
+                            ax2.plot(
+                                [float(x.real) for x in vector(ld_c, lk_c)],
+                                [float(x.real) * 1e3 for x in vector(ld_c, "vref")],
+                                color=col, linestyle=ls, linewidth=1.6, alpha=0.85, label=clbl,
+                            )
+
+            ax1.set_xlabel("Temperature (C)", fontweight="bold")
+            ax1.set_ylabel("Reference Voltage V_ref (mV)", fontweight="bold")
+            ax1.set_title(f"Temperature Stability{tc_lbl}", fontsize=10.2, fontweight="bold")
+            ax1.grid(True, alpha=0.28)
+            ax1.legend(fontsize=8.2, loc="best")
+
+            if metrics.get("vdd_min_v") is not None:
+                vmin_v = float(metrics["vdd_min_v"])
+                ax2.axvline(vmin_v, color="#d93025", linestyle="--", linewidth=1.4, label=f"Min VDD = {vmin_v:.2f} V")
+            ax2.axvline(spec.vdd_v, color="#5f6368", linestyle=":", linewidth=1.2, label=f"VDD_nom = {spec.vdd_v:.2f} V")
+            if metrics.get("line_sens_pct_v") is not None:
+                ls_lbl = f" (LS = {metrics['line_sens_pct_v']:.4f} %/V)"
+            elif metrics.get("line_reg_mv_v") is not None:
+                ls_lbl = f" ({metrics['line_reg_mv_v']:.2f} mV/V)"
+            else:
+                ls_lbl = ""
             ax2.set_xlabel("Supply Voltage VDD (V)", fontweight="bold")
             ax2.set_ylabel("Reference Voltage V_ref (mV)", fontweight="bold")
-            ax2.set_title(f"Line Regulation{ls_lbl}", fontsize=10.2, fontweight="bold")
+            ax2.set_title(f"Line Regulation & Min VDD{ls_lbl}", fontsize=10.2, fontweight="bold")
             ax2.grid(True, alpha=0.28)
-            ax2.legend(fontsize=8.5)
+            ax2.legend(fontsize=8.2, loc="lower right")
 
-            fig.suptitle(f"{spec.project_name} — Zero-TC & Line Stability Verification", fontsize=11.5, fontweight="bold")
+            fig.suptitle(f"{spec.project_name} — Zero-TC Temperature & Sub-1V Line Stability", fontsize=11.5, fontweight="bold")
             fig.tight_layout()
             out = Path(out_png)
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -698,6 +742,221 @@ def plot_dc_sweep_response(
             return out
 
     return None
+
+
+def plot_psrr_response(
+    raw_dir: Path,
+    spec: DesignSpec,
+    digest: AnalysisDigest | None,
+    out_png: str | Path,
+    *,
+    corner_raw_dirs: Mapping[str, Path] | None = None,
+) -> Path | None:
+    """Plot Spectre AC Power-Supply Rejection Ratio (PSRR in dB vs. Frequency) from ``acPsrr.ac``."""
+    from virtuoso_bridge.spectre.psf import read_psf_ascii
+
+    def _load_psrr(rdir: Path) -> tuple[list[float], list[float]] | None:
+        pf = find_first_psf_file(rdir, ("acPsrr.ac", "psrr.ac"))
+        if pf is None:
+            return None
+        pdata = read_psf_ascii(pf)
+        if "freq" not in pdata:
+            return None
+        sig = next((e.signal for e in spec.metric_extractors if e.kind == "ac_psrr_db" and e.signal), "vref")
+        bode = extract_ac_bode(pdata, sig, None)
+        if bode is None or len(bode[0]) < 2:
+            return None
+        return bode[0], bode[1]
+
+    series: list[tuple[str, list[float], list[float], str, str]] = []
+    styles = {"tt": ("#1a73e8", "-"), "ss": ("#e37400", "--"), "ff": ("#9334e6", "-.")}
+    if corner_raw_dirs:
+        for lbl, cdir in corner_raw_dirs.items():
+            rc = _resolve_raw_dir(cdir)
+            if rc is None:
+                continue
+            loaded = _load_psrr(rc)
+            if loaded is None:
+                continue
+            col, ls = next((st for k, st in styles.items() if k in lbl.lower()), ("#1a73e8", "-"))
+            series.append((lbl, loaded[0], loaded[1], col, ls))
+    if not series:
+        loaded = _load_psrr(raw_dir)
+        if loaded is None:
+            return None
+        series.append(("Nominal (tt)", loaded[0], loaded[1], "#1a73e8", "-"))
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(9.4, 4.3), dpi=180)
+    for lbl, freqs, psrr_db, col, ls in series:
+        ax.semilogx(freqs, psrr_db, color=col, linestyle=ls, linewidth=2.1, label=lbl)
+
+    # Mark 100 Hz and 10 kHz on nominal curve
+    f0, p0 = series[0][1], series[0][2]
+    i100 = min(range(len(f0)), key=lambda i: abs(f0[i] - 100.0))
+    i10k = min(range(len(f0)), key=lambda i: abs(f0[i] - 1e4))
+    ax.scatter([f0[i100], f0[i10k]], [p0[i100], p0[i10k]], color=["#d93025", "#137333"], s=55, zorder=5)
+    ax.annotate(
+        f"@ 100 Hz: {p0[i100]:.1f} dB",
+        xy=(f0[i100], p0[i100]),
+        xytext=(12, 14),
+        textcoords="offset points",
+        fontsize=8.5,
+        fontweight="bold",
+        color="#c5221f",
+        arrowprops={"arrowstyle": "->", "color": "#c5221f", "lw": 1.0},
+    )
+    ax.annotate(
+        f"@ 10 kHz: {p0[i10k]:.1f} dB",
+        xy=(f0[i10k], p0[i10k]),
+        xytext=(10, -20),
+        textcoords="offset points",
+        fontsize=8.5,
+        fontweight="bold",
+        color="#137333",
+        arrowprops={"arrowstyle": "->", "color": "#137333", "lw": 1.0},
+    )
+    for c in spec.constraints:
+        if c.metric == "psrr_100hz_db" and c.hard:
+            ax.axhline(c.target, color="#c5221f", linestyle=":", linewidth=1.3, label=f"Spec <= {c.target:.0f} dB")
+    ax.axvline(100.0, color="#5f6368", linestyle="--", linewidth=1.0, alpha=0.6)
+    ax.set_xlabel("Frequency (Hz)", fontsize=9.5, fontweight="bold")
+    ax.set_ylabel("PSRR = 20 log10(|V_ref / V_dd|) (dB)", fontsize=9.5, fontweight="bold")
+    ax.set_title(f"{spec.project_name} — Power-Supply Rejection Ratio (PSRR vs. Frequency)", fontsize=10.6, fontweight="bold")
+    ax.grid(True, which="both", alpha=0.28)
+    ax.legend(fontsize=8.3, loc="best")
+    fig.tight_layout()
+    out = Path(out_png)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
+def plot_transient_startup(
+    raw_dir: Path,
+    spec: DesignSpec,
+    digest: AnalysisDigest | None,
+    out_png: str | Path,
+    *,
+    corner_raw_dirs: Mapping[str, Path] | None = None,
+) -> Path | None:
+    """Plot Spectre Transient Self-Startup settling waveform from ``tranStart.tran.tran``."""
+    from virtuoso_bridge.spectre.psf import read_psf_ascii, vector
+
+    def _load_tran(rdir: Path) -> tuple[list[float], list[float]] | None:
+        tf = find_first_psf_file(rdir, ("tranStart.tran.tran", "tranStart.tran", "tran.tran.tran", "tran.tran"))
+        if tf is None:
+            return None
+        tdata = read_psf_ascii(tf)
+        sig = next((e.signal for e in spec.metric_extractors if e.kind.startswith("tran_") and e.signal), "vref")
+        if "time" not in tdata or sig not in tdata:
+            return None
+        ts_ms = [float(x.real) * 1e3 for x in vector(tdata, "time")]
+        vs_mv = [float(x.real) * 1e3 for x in vector(tdata, sig)]
+        return (ts_ms, vs_mv) if len(ts_ms) >= 2 else None
+
+    series: list[tuple[str, list[float], list[float], str, str]] = []
+    styles = {"tt": ("#1a73e8", "-"), "ss": ("#e37400", "--"), "ff": ("#9334e6", "-.")}
+    if corner_raw_dirs:
+        for lbl, cdir in corner_raw_dirs.items():
+            rc = _resolve_raw_dir(cdir)
+            if rc is None:
+                continue
+            loaded = _load_tran(rc)
+            if loaded is None:
+                continue
+            col, ls = next((st for k, st in styles.items() if k in lbl.lower()), ("#1a73e8", "-"))
+            series.append((lbl, loaded[0], loaded[1], col, ls))
+    if not series:
+        loaded = _load_tran(raw_dir)
+        if loaded is None:
+            return None
+        series.append(("Nominal (tt)", loaded[0], loaded[1], "#1a73e8", "-"))
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    metrics = digest.metrics if digest else {}
+    v_final_mv = series[0][2][-1]
+    t_start_ms = float(metrics["startup_time_s"]) * 1e3 if metrics.get("startup_time_s") is not None else None
+
+    fig, ax = plt.subplots(figsize=(9.4, 4.2), dpi=180)
+    for lbl, ts_ms, vs_mv, col, ls in series:
+        ax.plot(ts_ms, vs_mv, color=col, linestyle=ls, linewidth=2.1, label=lbl)
+
+    ax.axhspan(v_final_mv * 0.99, v_final_mv * 1.01, color="#137333", alpha=0.14, label="±1% Settling Band")
+    if t_start_ms is not None:
+        ax.axvline(t_start_ms, color="#d93025", linestyle="--", linewidth=1.4, label=f"T_start (1%) = {t_start_ms:.2f} ms")
+        # Zoom x-axis cleanly to show startup detail (at least 6x T_start or full window up to 10 ms)
+        ax.set_xlim(0.0, min(max(series[0][1]), max(6.0, t_start_ms * 8.0)))
+    ax.set_xlabel("Time (ms)", fontsize=9.5, fontweight="bold")
+    ax.set_ylabel("Reference Voltage V_ref (mV)", fontsize=9.5, fontweight="bold")
+    ax.set_title(f"{spec.project_name} — Native Self-Startup Transient Response (No Startup Circuit)", fontsize=10.5, fontweight="bold")
+    ax.grid(True, alpha=0.28)
+    ax.legend(fontsize=8.3, loc="lower right")
+    fig.tight_layout()
+    out = Path(out_png)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
+
+
+def plot_output_noise(
+    raw_dir: Path,
+    spec: DesignSpec,
+    digest: AnalysisDigest | None,
+    out_png: str | Path,
+) -> Path | None:
+    """Plot Spectre Output Noise PSD (uV/sqrt(Hz)) and integrated 0.1-10 Hz RMS noise from ``noiseOut.noise``."""
+    from virtuoso_bridge.spectre.psf import read_psf_ascii, vector
+
+    nf_file = find_first_psf_file(raw_dir, ("noiseOut.noise", "noise.noise", "noise.noise.noise"))
+    if nf_file is None:
+        return None
+    ndata = read_psf_ascii(nf_file)
+    sig = next((e.signal for e in spec.metric_extractors if e.kind == "noise_integrated_rms" and e.signal), "out")
+    if "freq" not in ndata or sig not in ndata:
+        return None
+    freqs = [float(x.real) for x in vector(ndata, "freq")]
+    psd_uv = [abs(float(x.real)) * 1e6 for x in vector(ndata, sig)]
+    if len(freqs) < 2:
+        return None
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    metrics = digest.metrics if digest else {}
+    int_uv = float(metrics["output_noise_v"]) * 1e6 if metrics.get("output_noise_v") is not None else None
+
+    fig, ax = plt.subplots(figsize=(9.4, 4.1), dpi=180)
+    ax.loglog(freqs, psd_uv, color="#1a73e8", linewidth=2.1, label="Output Noise PSD (uV/sqrt(Hz))")
+    # Highlight 0.1-10 Hz Table-2 integration band
+    band_f = [f for f in freqs if 0.1 <= f <= 10.5]
+    band_n = [n for f, n in zip(freqs, psd_uv) if 0.1 <= f <= 10.5]
+    if len(band_f) >= 2:
+        lbl_band = f"0.1–10 Hz Integrated: {int_uv:.2f} uV_rms" if int_uv is not None else "0.1–10 Hz Band"
+        ax.fill_between(band_f, [min(psd_uv) * 0.8] * len(band_f), band_n, color="#1a73e8", alpha=0.16, label=lbl_band)
+    ax.set_xlabel("Frequency (Hz)", fontsize=9.5, fontweight="bold")
+    ax.set_ylabel("Output Noise Density (uV / sqrt(Hz))", fontsize=9.5, fontweight="bold")
+    ax.set_title(f"{spec.project_name} — Output Voltage Noise Spectral Density", fontsize=10.6, fontweight="bold")
+    ax.grid(True, which="both", alpha=0.28)
+    ax.legend(fontsize=8.5, loc="upper right")
+    fig.tight_layout()
+    out = Path(out_png)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=180, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -949,7 +1208,7 @@ def render_tab1_summary_md(
         "Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViVA XL and live Spectre PSF data (including multi-corner PVT overlays where simulated).",
         "",
     ])
-    for fid in ("adel_viva", "bode_response", "dc_sweep"):
+    for fid in ("adel_viva", "bode_response", "dc_sweep", "psrr_response", "tran_startup", "output_noise"):
         if fid in figs_by_id:
             lines.append(f"<!-- FIGURE:{fid} -->")
             lines.append("")
@@ -1537,13 +1796,60 @@ def generate_circuit_report_bundle(
                 "caption": "Measured directly from live Spectre PSF ASCII AC simulation data with specification target lines.",
                 "path": str(bode_png.resolve()),
             })
-        dc_png = plot_dc_sweep_response(base_raw, spec, best_rec.digest if best_rec else None, fig_dir / "dc_sweep.png")
+        dc_png = plot_dc_sweep_response(
+            base_raw,
+            spec,
+            best_rec.digest if best_rec else None,
+            fig_dir / "dc_sweep.png",
+            corner_raw_dirs=resolved_corners if resolved_corners else None,
+        )
         if dc_png is not None:
             tab1_figures.append({
                 "id": "dc_sweep",
-                "title": "Spectre DC Sweep Characteristic",
+                "title": "Spectre DC Sweep Characteristic (Temp & Line Stability)",
                 "caption": "Measured directly from winning iteration PSF ASCII DC sweep simulation data.",
                 "path": str(dc_png.resolve()),
+            })
+        psrr_png = plot_psrr_response(
+            base_raw,
+            spec,
+            best_rec.digest if best_rec else None,
+            fig_dir / "psrr_response.png",
+            corner_raw_dirs=resolved_corners if resolved_corners else None,
+        )
+        if psrr_png is not None:
+            tab1_figures.append({
+                "id": "psrr_response",
+                "title": "Spectre AC Power-Supply Rejection Ratio (PSRR vs. Frequency)",
+                "caption": "Measured directly from live Spectre acPsrr PSF simulation data with 100 Hz and 10 kHz markers.",
+                "path": str(psrr_png.resolve()),
+            })
+        tran_png = plot_transient_startup(
+            base_raw,
+            spec,
+            best_rec.digest if best_rec else None,
+            fig_dir / "tran_startup.png",
+            corner_raw_dirs=resolved_corners if resolved_corners else None,
+        )
+        if tran_png is not None:
+            tab1_figures.append({
+                "id": "tran_startup",
+                "title": "Spectre Transient Self-Startup Response",
+                "caption": "Measured directly from live Spectre tranStart PSF simulation data with ±1% settling band and T_start marker.",
+                "path": str(tran_png.resolve()),
+            })
+        noise_png = plot_output_noise(
+            base_raw,
+            spec,
+            best_rec.digest if best_rec else None,
+            fig_dir / "output_noise.png",
+        )
+        if noise_png is not None:
+            tab1_figures.append({
+                "id": "output_noise",
+                "title": "Spectre Output Voltage Noise Spectral Density",
+                "caption": "Measured directly from live Spectre noiseOut PSF data with shaded 0.1–10 Hz integrated RMS noise band.",
+                "path": str(noise_png.resolve()),
             })
 
     # 4. Transistor Operating-Point Headroom & gm/Id Dashboard (Tab 1, Section 5)

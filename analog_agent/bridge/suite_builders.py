@@ -620,15 +620,17 @@ def _build_folded_nload_leaf(lib: str, cell: str, pdk: PDKProfile, params: Mappi
 
 
 def build_c11_subthreshold_2t_ref(lib: str, cell: str, pdk: PDKProfile, params: Mapping[str, float]) -> TopologySchematicBuilder:
-    """Seok Subthreshold 2T Voltage Reference: Grounded-gate top native NMOS + diode-connected bottom NMOS."""
+    """Picowatt Self-Cascoded 2T Voltage Reference (Cheah et al. Fig. 2(a) [57]): M_CAS + M_TOP + M_BOT + C_OUT."""
     nmos, _ = _devices(pdk)
-    cdf_top, pas_top = _mos_cdf_params(nmos, float(params.get("w_top", 3.6e-6)), float(params.get("l_top", 3e-6)), nf=1)
-    cdf_bot, pas_bot = _mos_cdf_params(nmos, float(params.get("w_bot", 3.0e-6)), float(params.get("l_bot", 3e-6)), nf=1)
+    cdf_cas, pas_cas = _mos_cdf_params(nmos, float(params.get("w_cas", 0.8e-6)), float(params.get("l_cas", 15e-6)), nf=1)
+    cdf_top, pas_top = _mos_cdf_params(nmos, float(params.get("w_top", 3.42e-6)), float(params.get("l_top", 6e-6)), nf=1)
+    cdf_bot, pas_bot = _mos_cdf_params(nmos, float(params.get("w_bot", 1.8e-6)), float(params.get("l_bot", 6e-6)), nf=1)
+    c_out = float(params.get("c_out", 3.5e-12))
 
     tb = TopologySchematicBuilder(lib, cell)
-    x_col = 2.25
-    y_vss, y_bot, y_top, y_vdd = 0.0, 1.25, 2.75, 4.0
-    tb.add_rails(x_left=0.5, x_right=3.75, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_col), vss_x_span=(0.5, x_col + 0.625))
+    x_col, x_cap = 2.5, 4.0
+    y_vss, y_bot, y_top, y_cas, y_vdd = 0.0, 1.25, 2.75, 4.25, 5.5
+    tb.add_rails(x_left=0.5, x_right=5.25, y_vdd=y_vdd, y_vss=y_vss, vdd_x_span=(0.5, x_col), vss_x_span=(0.5, x_cap))
 
     m_bot = tb.add_mos(
         nmos.lib, nmos.cell, "M_BOT", x_col, y_bot,
@@ -637,17 +639,34 @@ def build_c11_subthreshold_2t_ref(lib: str, cell: str, pdk: PDKProfile, params: 
     )
     m_top = tb.add_mos(
         nmos.lib, nmos.cell, "M_TOP", x_col, y_top,
-        polarity="nmos", gate_side="L", drain="VDD", gate="VSS", source="VREF", bulk="VSS",
-        params=cdf_top, run_pas_init=pas_top, wire_drain_to_y=y_vdd, bulk_tie_to_source=False,
+        polarity="nmos", gate_side="L", drain="N_MID", gate="VSS", source="VREF", bulk="VSS",
+        params=cdf_top, run_pas_init=pas_top, bulk_tie_to_source=False,
     )
+    m_cas = tb.add_mos(
+        nmos.lib, nmos.cell, "M_CAS", x_col, y_cas,
+        polarity="nmos", gate_side="L", drain="VDD", gate="VREF", source="N_MID", bulk="VSS",
+        params=cdf_cas, run_pas_init=pas_cas, wire_drain_to_y=y_vdd, bulk_tie_to_source=False,
+    )
+    # Route floating bulks of M_TOP and M_CAS cleanly down right side x=3.125 to VSS rail
     tb.add_wire_term_to_pt(m_top, "B", (x_col + 0.625, y_vss), mode="hv", net="VSS")
-    # Grounded gate on M_TOP routed cleanly down outer left x=1.25 to VSS rail
-    tb.add_wire_term_to_pt(m_top, "G", (1.25, y_vss), mode="hv", net="VSS")
-    # M_BOT diode tie routed along inner left x=1.75 to midpoint y=2.0 (never crossing M_TOP gate wire!)
+    tb.add_wire_term_to_pt(m_cas, "B", (x_col + 0.625, y_vss), mode="hv", net="VSS")
+    # Stack drains/sources
     tb.add_wire_terms(m_bot, "D", m_top, "S", mode="vh", net="VREF")
-    tb.add_wire_term_to_pt(m_bot, "G", (1.75, 2.0), mode="hv", net="VREF")
-    tb.add_wire([(1.75, 2.0), (x_col, 2.0)], net="VREF")
-    tb.add_pin("VREF", "output", 3.75, 2.0, connect_to=(x_col, 2.0))
+    tb.add_wire_terms(m_top, "D", m_cas, "S", mode="vh", net="N_MID")
+    # Grounded gate on M_TOP routed cleanly down inner-left x=1.5 to VSS rail
+    tb.add_wire_term_to_pt(m_top, "G", (1.5, y_vss), mode="hv", net="VSS")
+    # VREF self-bias bus on outer-left x=1.0 feeding M_BOT gate (y=1.25), midpoint (y=2.0), and M_CAS gate (y=4.25)
+    tb.add_wire_term_to_pt(m_bot, "G", (1.0, 2.0), mode="hv", net="VREF")
+    tb.add_wire([(1.0, 2.0), (x_col, 2.0)], net="VREF")
+    tb.add_wire_term_to_pt(m_cas, "G", (1.0, 2.0), mode="hv", net="VREF")
+    # Output decoupling capacitor C_OUT from VREF to VSS + output pin
+    c_inst = tb.add_passive_v(
+        "analogLib", "cap", "C_OUT", x_cap, 1.0,
+        top_term="PLUS", params={"c": f"{c_out * 1e12:.3g}p"},
+        wire_top_to_y=2.0, wire_bot_to_y=y_vss,
+    )
+    tb.add_wire([(x_col, 2.0), (x_cap, 2.0)], net="VREF")
+    tb.add_pin("VREF", "output", 5.25, 2.0, connect_to=(x_cap, 2.0))
     return tb
 
 

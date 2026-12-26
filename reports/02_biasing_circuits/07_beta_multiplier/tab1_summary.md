@@ -1,6 +1,6 @@
 # suite_07_beta_multiplier — Circuit Summary & Verification Report
 
-Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:05 UTC
+Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: beta_multiplier (tier2, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-26 06:41 UTC
 
 ## 1. Executive Verification & Figure-of-Merit Scorecard
 
@@ -92,10 +92,10 @@ Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViV
 
 ![Figure 6: Cadence Virtuoso ADE L / ViVA Result Graph](figures/vb_adel_viva_07_beta_multiplier.png)
 
-### Figure 7: Spectre DC Sweep Characteristic
+### Figure 7: Spectre DC Sweep Characteristic (Temp & Line Stability)
 *Measured directly from winning iteration PSF ASCII DC sweep simulation data.*
 
-![Figure 7: Spectre DC Sweep Characteristic](figures/dc_sweep.png)
+![Figure 7: Spectre DC Sweep Characteristic (Temp & Line Stability)](figures/dc_sweep.png)
 
 
 ## 5. Transistor Operating Points, Headroom & Manufacturability

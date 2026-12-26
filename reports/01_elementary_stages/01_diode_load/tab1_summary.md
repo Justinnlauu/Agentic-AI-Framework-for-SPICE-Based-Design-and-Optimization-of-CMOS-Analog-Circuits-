@@ -1,6 +1,6 @@
 # suite_01_diode_load — Circuit Summary & Verification Report
 
-Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: diode_load_cs (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:04 UTC
+Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: diode_load_cs (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-26 06:42 UTC
 
 ## 1. Executive Verification & Figure-of-Merit Scorecard
 
@@ -54,15 +54,10 @@ Modularity Gate: Single-stage primitive (tier1, 2 devices): a flat TopologySchem
 
 Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViVA XL and live Spectre PSF data (including multi-corner PVT overlays where simulated).
 
-### Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph
-*Authentic waveform graph exported directly from Cadence Virtuoso ADE L / ViVA XL (vb_adel_viva_01_diode_load.png).*
-
-![Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph](figures/vb_adel_viva_01_diode_load.png)
-
-### Figure 4: Spectre AC Bode Magnitude & Phase Response
+### Figure 3: Spectre AC Bode Magnitude & Phase Response
 *Measured directly from live Spectre PSF ASCII AC simulation data with specification target lines.*
 
-![Figure 4: Spectre AC Bode Magnitude & Phase Response](figures/bode_response.png)
+![Figure 3: Spectre AC Bode Magnitude & Phase Response](figures/bode_response.png)
 
 
 ## 5. Transistor Operating Points, Headroom & Manufacturability
@@ -74,10 +69,10 @@ Worst Pelgrom sigma_Vth: 5.56 mV | Worst Current Mismatch: 7.48% | Est. Input-Re
 | `MN_IN` | `I_CORE` | saturation | 67.8 uA | 926.5 uS | 13.7 1/V | 19.2 | 146.5 mV | SAT OK |
 | `MP_DIODE` | `I_CORE` | saturation | 67.8 uA | 183.8 uS | 2.7 1/V | 35.4 | 346.3 mV | SAT OK |
 
-### Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard
+### Figure 4: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard
 *Device-by-device saturation margin vs. spec threshold alongside inversion regime (gm/Id) and intrinsic gain (gm*ro).*
 
-![Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard](figures/op_headroom.png)
+![Figure 4: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard](figures/op_headroom.png)
 
 ## 6. Winning Device Sizing, Bound Audit & Next Engineering Actions
 

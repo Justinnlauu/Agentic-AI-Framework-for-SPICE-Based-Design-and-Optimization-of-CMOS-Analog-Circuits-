@@ -1,6 +1,6 @@
 # suite_06_cascode_mirror — Circuit Summary & Verification Report
 
-Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: current_mirror_cascode (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:04 UTC
+Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: current_mirror_cascode (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-26 06:41 UTC
 
 ## 1. Executive Verification & Figure-of-Merit Scorecard
 
@@ -64,10 +64,10 @@ Direct electrical verification graphs exported from Cadence Virtuoso ADE L / ViV
 
 ![Figure 4: Spectre AC Bode Magnitude & Phase Response](figures/bode_response.png)
 
-### Figure 5: Spectre DC Sweep Characteristic
+### Figure 5: Spectre DC Sweep Characteristic (Temp & Line Stability)
 *Measured directly from winning iteration PSF ASCII DC sweep simulation data.*
 
-![Figure 5: Spectre DC Sweep Characteristic](figures/dc_sweep.png)
+![Figure 5: Spectre DC Sweep Characteristic (Temp & Line Stability)](figures/dc_sweep.png)
 
 
 ## 5. Transistor Operating Points, Headroom & Manufacturability

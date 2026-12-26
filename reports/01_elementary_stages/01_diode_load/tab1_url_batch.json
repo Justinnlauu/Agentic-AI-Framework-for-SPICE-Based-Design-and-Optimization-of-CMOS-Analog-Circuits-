@@ -6,7 +6,7 @@
   },
   {
     "op": "append",
-    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: diode_load_cs (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-23 12:04 UTC"
+    "text": "Status: CONVERGED (ALL HARD SPECS PASSED) | Topology: diode_load_cs (tier1, D = 5) | Process: 65 nm CMOS GP | Generated: 2026-12-26 06:42 UTC"
   },
   {
     "op": "heading",
@@ -198,21 +198,7 @@
   },
   {
     "op": "heading",
-    "text": "Figure 3: Cadence Virtuoso ADE L / ViVA Result Graph",
-    "level": "3"
-  },
-  {
-    "op": "append",
-    "text": "Authentic waveform graph exported directly from Cadence Virtuoso ADE L / ViVA XL (vb_adel_viva_01_diode_load.png)."
-  },
-  {
-    "op": "insert-image",
-    "image_uri": "https://raw.githubusercontent.com/Justinnlauu/Agentic-AI-Framework-for-SPICE-Based-Design-and-Optimization-of-CMOS-Analog-Circuits-/main/reports/01_elementary_stages/01_diode_load/figures/vb_adel_viva_01_diode_load.png",
-    "image_width": 460
-  },
-  {
-    "op": "heading",
-    "text": "Figure 4: Spectre AC Bode Magnitude & Phase Response",
+    "text": "Figure 3: Spectre AC Bode Magnitude & Phase Response",
     "level": "3"
   },
   {
@@ -274,7 +260,7 @@
   },
   {
     "op": "heading",
-    "text": "Figure 5: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
+    "text": "Figure 4: MOSFET Saturation Headroom (Vds - Vdsat) & gm/Id Dashboard",
     "level": "3"
   },
   {
