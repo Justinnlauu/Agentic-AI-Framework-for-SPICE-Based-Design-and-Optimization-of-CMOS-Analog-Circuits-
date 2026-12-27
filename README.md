@@ -31,50 +31,45 @@ Reproducible results across all **8 Tier 1–3 circuits** (`10` trials/circuit �
 
 > **Offline vs. Live Hardware Note:** The table above is verified on offline compact-physics models (`--evaluator physics`) for fast, deterministic algorithmic & skill benchmarking. Electrical equivalence on commercial foundry PDKs requires running the identical CLI with `--evaluator spectre` on live Cadence hardware.
 
-## Repository Map
+## Repository & Cadence VM Map
+
+### Local Repository Structure
 ```text
 .
-├── README.md                              # Start here: human startup guide & agent brief
+├── README.md                              # Start here: project overview & workspace map
 ├── FYP_DEV_PLAN.md                        # Milestone-driven FYP roadmap & verification checks
+├── docs/
+│   └── FYP_PRESENTATION_GUIDE.md          # Plain-English FYP presentation script & Q&A cheatsheet
 ├── pyproject.toml                         # Package config & `analog-agent` CLI entrypoint
 ├── analog_agent/                          # Core FYP framework
 │   ├── cli.py                             # Start here (code): `analog-agent` CLI commands
 │   ├── schemas.py                         # Pydantic v2 contracts (Spec, PDK, Digest, Ledger)
-│   ├── bridge/
-│   │   ├── pdk.py                         # Live PDK CDF introspection & legal grid snapping
-│   │   ├── runner.py                      # Spectre deck rendering, eval, sensitivity, optimize
-│   │   ├── backannotate.py                # Generic MOS + passive Virtuoso CDF back-annotation
-│   │   ├── topology_builder.py            # Vertical-hierarchy Virtuoso schematic SKILL builder
-│   │   ├── modular_builder.py             # Hierarchical multi-module Virtuoso + Spectre builder
-│   │   ├── suite_builders.py              # 10+1 progressive suite Virtuoso builders + Library categories
-│   │   └── viva_capture.py                # Pure-canvas hiExportImage + live ADE L / ViVA graph exporter
-│   ├── analysis/
-│   │   ├── metrics.py                     # Universal PSF extractors, SVS, health, Pareto & gm/Id guidance
-│   │   ├── gm_id.py                       # First-principles gm/Id initial-point synthesis engine
-│   │   ├── stability.py                   # Feedback stability, Miller Rz/Cc, cascode & TIA peaking advisor
-│   │   ├── bandgap.py                     # Sub-1V Banba BGR analytical trim & TC/PSRR advisor
-│   │   ├── cmos_references.py             # BJT-less Beta-Multiplier & Seok 2T Zero-TC weak-inversion advisor
-│   │   ├── holistic_health.py             # 5-axis Design Health Score (DHS 0-100: headroom, area, power, bounds, retention)
-│   │   ├── noise_mismatch.py              # Pelgrom mismatch, thermal/1f noise & area-FoM analyzer
-│   │   ├── circuit_report.py              # 2-tab Markdown/HTML/Google Docs reporter & headroom/Bode/trajectory plots
-│   │   ├── report.py                      # AnalogBenchScore, Cliff's delta, Markdown/LaTeX tables & plots
-│   │   └── skill_eval.py                  # Automated skill contract audit & paired A/B circuit evaluator
-│   ├── optimizer/
-│   │   ├── ledger.py                      # O(1)-cached 17-field telemetry JSONL, memory guard & rollback
-│   │   ├── signoff.py                     # Nominal signoff, ±5% width sensitivity & HTML dashboard
-│   │   ├── guardband.py                   # Dynamic nominal-to-PVT corner drift guardband auto-centering
-│   │   ├── physics_agent.py               # Skill- & physics-guided optimizer with secant sensitivity & holistic polish
-│   │   ├── baselines.py                   # Random, Bayesian GP-EI, naive zero-shot LLM & 6 ablations
-│   │   └── campaign.py                    # Multi-trial campaign runner across Tiers 1–3 & dim D
-│   └── circuits/
-│       ├── current_mirror.py              # Tier-1 reference circuit (2T & Cascode Mirror)
-│       └── physics_models.py              # Compact offline physics models across all 8 Tier 1–3 circuits
-├── benchmarks/                            # Tier 1–3 + Progressive 10+1 circuit specs, .scs TBs & RESULTS/LIVE_VERIFICATION.md
-├── reports/                               # Repo-accessible circuit verification reports (README.md, HTML, figures, ADE L/ViVA PNGs)
-├── skills/                                # 16 modular `analog-*` agent skills + bridge refs
-├── tests/                                 # Offline FYP unit tests (pytest)
+│   ├── bridge/                            # PDK CDF discovery, Spectre runner, Virtuoso builders & ViVA capture
+│   ├── analysis/                          # PSF metrics, gm/Id, stability, 2T/BGR, DHS, noise/matching & report generator
+│   ├── optimizer/                         # Telemetry ledger, physics-guided loop, signoff, guardband & baselines
+│   └── circuits/                          # Reference circuits & compact offline physics models
+├── benchmarks/                            # Portable Spectre decks & specs (`progressive_suite/` + `tier1`–`tier3`)
+├── reports/                               # Complete repo-accessible reports across 5 categories (13 circuits, HTML/MD/PNGs)
+├── skills/                                # 16 modular `analog-*` agent skills + bridge references
+├── tools/                                 # End-to-end suite runner & report merge scripts
+├── tests/                                 # Offline unit & regression test suite (`100/100` pytest passing)
 ├── src/virtuoso_bridge/                   # Vendored Cadence Virtuoso / Spectre transport backend
-└── optimization/                          # Gitignored live Spectre workspaces & raw PSF runs
+└── optimization/                          # Gitignored active live Spectre runs (`ps11/`, `t65_h2h/`, `t65_corners/`, overlay)
+```
+
+### Cadence Host VM Structure (`~/proj/analog_agent_suite/`)
+Mirrors `reports/` 1-to-1 across all 5 categories (`01_elementary_stages` through `05_additional_benchmarks`) alongside the Virtuoso OA library `analog_suite_10`:
+```text
+~/proj/analog_agent_suite/
+├── README.md & suite_summary.json         # Host workspace index & metrics summary
+├── analog_suite_10/                       # Virtuoso OA library (4 Library Manager categories, 28 cells, 0 schCheck errors)
+└── <01..05_category>/<circuit>/
+    ├── netlist/                           # Winning Spectre DUT, testbench & run decks (.scs)
+    ├── sim/run.raw/                       # Winning Cadence Spectre 23.1 PSF simulation results
+    ├── shots/                             # Clean Virtuoso schematic PNGs (top-level + modular sub-blocks)
+    ├── adel_viva/                         # Cadence ADE L / ViVA XL & primary spec waveform captures
+    ├── graphs/                            # All spec-matched plots (Bode, DC, PSRR, Startup, Noise, Headroom, SVS)
+    └── report/                            # Standalone README.md, report_manifest.json & 2-tab circuit_report.html
 ```
 
 ## Quickstart Commands
